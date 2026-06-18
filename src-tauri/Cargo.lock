@@ -288,6 +288,7 @@ dependencies = [
  "winreg 0.52.0",
  "xz2",
  "zip",
+ "zstd",
 ]
 
 [[package]]

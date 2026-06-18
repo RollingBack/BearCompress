@@ -98,6 +98,9 @@ pub fn compress(
         "xz" | "txz" => {
             compress_tar(window, source, output, Some("xz"), strategy)?;
         }
+        "zst" | "zstd" => {
+            compress_zstd(window, source, output, file_analysis.is_single_file, strategy)?;
+        }
         _ => return Err(format!("尚未实现对 .{} 格式的压缩支持", ext)),
     }
 
@@ -327,6 +330,89 @@ fn compress_tar(
             tar.finish().map_err(|e| format!("TAR 完成失败: {}", e))?;
         }
     }
+    emit_progress(window, 100, 100, "压缩完成".to_string(), None, false);
+    Ok(())
+}
+
+/// 把 CompressionStrategy.compression_level (0-9) 映射到 zstd level (1-22)
+/// 0   = 最快   (zstd 1)   ~ gzip -1 同级, >500 MB/s
+/// 1-3 = 快速   (zstd 6)   ~ zlib -3 同级
+/// 4-5 = 标准   (zstd 11)  默认推荐, 平衡速度/压缩率
+/// 6-7 = 高     (zstd 19)  高压缩率, 更慢
+/// 8-9 = 超高   (zstd 22)  极限压缩, 慢
+fn zstd_level_from_strategy(strategy: &CompressionStrategy) -> i32 {
+    match strategy.compression_level {
+        0 => 1,
+        1..=3 => 6,
+        4..=5 => 11,
+        6..=7 => 19,
+        _ => 22,
+    }
+}
+
+/// ZSTD 压缩：单文件直接 zstd 流压缩；目录先 tar 后 zstd 流压缩（产出 .tar.zst）
+fn compress_zstd(
+    window: &Window,
+    source: &Path,
+    output: &Path,
+    is_single_file: bool,
+    strategy: &CompressionStrategy,
+) -> Result<(), String> {
+    let level = zstd_level_from_strategy(strategy);
+
+    emit_progress(
+        window,
+        5,
+        100,
+        format!("正在启动 ZSTD 压缩 (level {})...", level),
+        None,
+        false,
+    );
+
+    let out_file = File::create(output).map_err(|e| format!("创建文件失败: {}", e))?;
+    // 1 MB BufWriter 减少 syscall
+    let buf = std::io::BufWriter::with_capacity(1024 * 1024, out_file);
+    let mut encoder = zstd::stream::write::Encoder::new(buf, level)
+        .map_err(|e| format!("ZSTD 编码器创建失败: {}", e))?;
+
+    if is_single_file {
+        // 单文件：直接把内容流式压缩到 zstd 流
+        let mut input = File::open(source).map_err(|e| format!("无法打开文件: {}", e))?;
+        emit_progress(
+            window,
+            50,
+            100,
+            format!("正在 ZSTD 压缩: {}", source.display()),
+            None,
+            false,
+        );
+        std::io::copy(&mut input, &mut encoder).map_err(|e| format!("ZSTD 压缩失败: {}", e))?;
+    } else {
+        // 目录：先 tar 到 encoder，再用 .tar.zst 包裹
+        let top = source
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| format!("无法获取源路径名: {}", source.display()))?;
+
+        let mut tar = tar::Builder::new(&mut encoder);
+        tar.append_dir_all(top, source)
+            .map_err(|e| format!("TAR.ZST 错误: {}", e))?;
+        tar.finish()
+            .map_err(|e| format!("TAR.ZST 完成失败: {}", e))?;
+        emit_progress(
+            window,
+            90,
+            100,
+            "正在完成 ZSTD 写入...".to_string(),
+            None,
+            false,
+        );
+    }
+
+    // finish() 写入 zstd footer 并 flush
+    encoder
+        .finish()
+        .map_err(|e| format!("ZSTD 结束失败: {}", e))?;
     emit_progress(window, 100, 100, "压缩完成".to_string(), None, false);
     Ok(())
 }

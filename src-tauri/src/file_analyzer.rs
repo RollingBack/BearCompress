@@ -105,12 +105,18 @@ pub fn get_output_path(
 
     if is_compress {
         // 使用指定的格式，默认为 7z
+        // zstd 的目录约定是先把目录打成 tar，再用 zstd 流压缩 → .tar.zst
         let ext = format.unwrap_or("7z");
-        Ok(format!("{}\\{}.{}", input_parent, input_name, ext))
+        let suffix = match ext {
+            "zst" | "zstd" => "tar.zst",
+            _ => ext,
+        };
+        Ok(format!("{}\\{}.{}", input_parent, input_name, suffix))
     } else {
         // 解压时，移除已知的后缀得到基础名
         let suffixes = [
-            ".7z", ".zip", ".tar.gz", ".tar.xz", ".tar", ".gz", ".xz", ".tgz", ".txz",
+            ".tar.zst", ".tar.gz", ".tar.xz", ".tar", ".tzst", ".tgz", ".txz",
+            ".zst", ".7z", ".zip", ".gz", ".xz",
         ];
         let mut base_name = input_name.to_string();
         for suffix in suffixes {

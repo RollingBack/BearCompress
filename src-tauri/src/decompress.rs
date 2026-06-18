@@ -153,7 +153,7 @@ pub fn decompress(
                 }
             }
         }
-        "tar" | "tar.gz" | "tgz" | "gz" | "tar.xz" | "txz" | "xz" => {
+        "tar" | "tar.gz" | "tgz" | "gz" | "tar.xz" | "txz" | "xz" | "tar.zst" | "tzst" => {
             let file = File::open(source).map_err(|e| format!("无法打开文件: {}", e))?;
             let reader = std::io::BufReader::with_capacity(1024 * 1024, file);
 
@@ -164,6 +164,12 @@ pub fn decompress(
                 "tar.xz" | "txz" | "xz" => {
                     Archive::new(Box::new(XzDecoder::new(reader)) as Box<dyn std::io::Read>)
                 }
+                "tar.zst" | "tzst" => Archive::new(Box::new(
+                    zstd::stream::read::Decoder::new(reader).map_err(|e| {
+                        format!("ZSTD 解码器创建失败: {}", e)
+                    })?,
+                )
+                    as Box<dyn std::io::Read>),
                 _ => Archive::new(Box::new(reader) as Box<dyn std::io::Read>),
             };
 
@@ -219,6 +225,44 @@ pub fn decompress(
                     .unpack(&outpath)
                     .map_err(|e| format!("提取失败: {}", e))?;
             }
+        }
+        "zst" => {
+            // 单文件 zstd 流：解压成与源文件同名的文件（去掉 .zst 后缀）
+            let file = File::open(source).map_err(|e| format!("无法打开文件: {}", e))?;
+            let reader = std::io::BufReader::with_capacity(1024 * 1024, file);
+            let mut decoder =
+                zstd::stream::read::Decoder::new(reader).map_err(|e| format!("ZSTD 解码器创建失败: {}", e))?;
+
+            let out_name = source
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("output")
+                .trim_end_matches(".zst")
+                .trim_end_matches(".zstd");
+            let out_file_path = output.join(out_name);
+            let out_file =
+                File::create(&out_file_path).map_err(|e| format!("无法创建文件: {}", e))?;
+            let mut writer = std::io::BufWriter::with_capacity(1024 * 1024, out_file);
+
+            emit_progress(
+                window,
+                20,
+                100,
+                format!("正在解压 ZSTD: {}", out_name),
+                None,
+                false,
+            );
+            let copied = std::io::copy(&mut decoder, &mut writer).map_err(|e| format!("ZSTD 解压失败: {}", e))?;
+            drop(writer);
+
+            emit_progress(
+                window,
+                100,
+                100,
+                format!("ZSTD 解压完成: {} ({} 字节)", out_name, copied),
+                None,
+                false,
+            );
         }
         _ => return Err(format!("尚未实现对 {} 格式的支持", archive_type)),
     }
@@ -329,12 +373,16 @@ pub fn detect_archive_type(path: &str) -> Option<String> {
         Some("7z".to_string())
     } else if file_name.ends_with(".zip") {
         Some("zip".to_string())
+    } else if file_name.ends_with(".tar.zst") || file_name.ends_with(".tzst") {
+        Some("tar.zst".to_string())
     } else if file_name.ends_with(".tar.gz") || file_name.ends_with(".tgz") {
         Some("tar.gz".to_string())
     } else if file_name.ends_with(".tar.xz") || file_name.ends_with(".txz") {
         Some("tar.xz".to_string())
     } else if file_name.ends_with(".tar") {
         Some("tar".to_string())
+    } else if file_name.ends_with(".zst") {
+        Some("zst".to_string())
     } else if file_name.ends_with(".gz") {
         Some("gz".to_string())
     } else if file_name.ends_with(".xz") {
