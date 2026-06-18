@@ -369,12 +369,8 @@ function updateUIText() {
   });
 
   // 更新占位符或其他非文本内容
-  if (dropBtnText) dropBtnText.textContent = t("drop.text");
-  // ... 其他需要手动更新的元素
+  // (drop.text 已通过 [data-i18n="drop.text"] 属性由上面循环处理，无需额外手动更新)
 }
-
-// 帮助元素获取
-const dropBtnText = document.querySelector(".drop-text");
 
 // 处理文件选择
 async function handleFileSelect(path: string) {
@@ -420,11 +416,12 @@ function displayFileInfo(data: any) {
   // 更新硬件信息
   updateHardwareDisplay(data.hardware_info);
 
-  // 使用 I18n 渲染策略
+  // 使用 I18n 渲染策略（始终走 i18n，缺失 key 时 t() 返回空串以避免显示原始 key）
   if (data.strategy_report.action_key) {
-    strategyText.textContent = t(data.strategy_report.action_key, data.strategy_report.action_params);
+    const translated = t(data.strategy_report.action_key, data.strategy_report.action_params);
+    strategyText.textContent = translated || t("info.strategy") || "AI 建议策略";
   } else {
-    strategyText.textContent = data.strategy_report.recommended_action;
+    strategyText.textContent = t("info.strategy") || "AI 建议策略";
   }
 
   // 更新按钮状态和样式

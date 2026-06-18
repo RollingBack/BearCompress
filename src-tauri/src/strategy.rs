@@ -147,7 +147,6 @@ pub struct StrategyReport {
     pub e_cores: usize,
     pub cpu_usage: f32,
     pub available_memory_gb: f64,
-    pub recommended_action: String, // Keep for backward compatibility or direct use if key not found
     pub action_key: String,         // I18n Key
     pub action_params: Vec<String>, // Parameters like threads
 }
@@ -161,7 +160,7 @@ pub fn generate_strategy_report(
     let size_mb = file_analysis.total_size as f64 / (1024.0 * 1024.0);
     let memory_gb = hardware_info.available_memory as f64 / (1024.0 * 1024.0 * 1024.0);
 
-    let (action_key, action_params, recommended_action) = if is_compress {
+    let (action_key, action_params) = if is_compress {
         let strategy = determine_compression_strategy(file_analysis, hardware_info);
         let level_key = match strategy.compression_level {
             0 => "level.fastest",
@@ -177,17 +176,12 @@ pub fn generate_strategy_report(
                 strategy.threads.to_string(),
                 strategy.description.clone(),
             ],
-            format!(
-                "Recommend {} compression, {} threads",
-                level_key, strategy.threads
-            ),
         )
     } else {
         let strategy = determine_decompression_strategy(file_analysis, hardware_info);
         (
             "strategy.decompress".to_string(),
             vec![strategy.threads.to_string(), strategy.description.clone()],
-            format!("{} threads decompress", strategy.threads),
         )
     };
 
@@ -199,7 +193,6 @@ pub fn generate_strategy_report(
         e_cores: hardware_info.e_cores,
         cpu_usage: hardware_info.cpu_usage,
         available_memory_gb: memory_gb,
-        recommended_action,
         action_key,
         action_params,
     }
