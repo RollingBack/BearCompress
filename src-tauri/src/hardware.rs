@@ -18,7 +18,8 @@ pub fn get_hardware_info() -> HardwareInfo {
     sys.refresh_memory();
 
     let logical_cores = sys.cpus().len();
-    let physical_cores = sys.physical_core_count().unwrap_or(logical_cores);
+    // sysinfo 0.39+ 把 physical_core_count 从方法改成了关联函数 (无 self)
+    let physical_cores = System::physical_core_count().unwrap_or(logical_cores);
 
     // 启发式识别 P-Core 和 E-Core (针对 Intel 混合架构)
     // P-Core 通常支持超线程 (SMT)，E-Core 则不支持
