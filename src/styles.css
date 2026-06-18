@@ -253,6 +253,91 @@ body {
   /* Center content inside the now-wider button */
 }
 
+/* 首页硬件实时指示条 - BUG-09 修复 */
+.hw-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  font-size: 0.8rem;
+}
+
+.hw-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.hw-label {
+  font-size: 0.65rem;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.hw-value {
+  font-weight: 600;
+  color: var(--text-main);
+  font-family: 'JetBrains Mono', monospace;
+  white-space: nowrap;
+}
+
+.hw-strip-error {
+  border-color: var(--danger) !important;
+  opacity: 0.7;
+}
+
+.hw-strip-error .hw-value::after {
+  content: " ⚠";
+  color: var(--danger);
+}
+
+/* 文件信息卡片中的默认格式标识 - BUG-08 修复 */
+.format-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  align-self: flex-start;
+  padding: 0.35rem 0.75rem;
+  background: rgba(168, 85, 247, 0.12);
+  border: 1px solid rgba(168, 85, 247, 0.3);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  margin-bottom: 1rem;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.format-chip:hover {
+  background: rgba(168, 85, 247, 0.2);
+}
+
+.format-chip-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.format-chip-label {
+  color: var(--text-dim);
+}
+
+.format-chip-value {
+  font-weight: 700;
+  color: var(--primary);
+  font-family: 'JetBrains Mono', monospace;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -613,7 +698,8 @@ body {
   }
 
   .info-grid,
-  .system-info {
+  .system-info,
+  .hw-strip {
     grid-template-columns: 1fr;
   }
 

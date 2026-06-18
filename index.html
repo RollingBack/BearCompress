@@ -84,6 +84,22 @@
         </button>
       </div>
 
+      <!-- 首页实时硬件指示条 (BUG-09 修复) -->
+      <div class="hw-strip" id="hw-strip" aria-live="polite">
+        <div class="hw-item">
+          <span class="hw-label" data-i18n="info.cpu_cores">CPU核心</span>
+          <span class="hw-value" id="hw-strip-cores">-</span>
+        </div>
+        <div class="hw-item">
+          <span class="hw-label" data-i18n="info.cpu_usage">CPU使用率</span>
+          <span class="hw-value" id="hw-strip-usage">-</span>
+        </div>
+        <div class="hw-item">
+          <span class="hw-label" data-i18n="info.memory">可用内存</span>
+          <span class="hw-value" id="hw-strip-mem">-</span>
+        </div>
+      </div>
+
       <!-- 文件信息显示 -->
       <div class="file-info" id="file-info">
         <div class="info-header">
@@ -92,6 +108,16 @@
             <polyline points="13 2 13 9 20 9" />
           </svg>
           <span class="file-path" id="file-path"></span>
+        </div>
+
+        <div class="format-chip" id="format-chip">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="format-chip-icon">
+            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          <span class="format-chip-label" data-i18n="info.default_format_label">默认格式</span>
+          <span class="format-chip-value" id="format-chip-value">.7z</span>
         </div>
 
         <div class="info-grid">

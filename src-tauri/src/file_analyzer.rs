@@ -89,6 +89,10 @@ pub fn get_output_path(
     let input = Path::new(input_path);
 
     if let Some(output) = output_path {
+        // 即使用户显式提供了输出路径，也确保父目录存在
+        if let Some(parent) = Path::new(&output).parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
         return Ok(output);
     }
 
@@ -104,17 +108,45 @@ pub fn get_output_path(
         let ext = format.unwrap_or("7z");
         Ok(format!("{}\\{}.{}", input_parent, input_name, ext))
     } else {
-        // 解压时，移除已知的后缀
+        // 解压时，移除已知的后缀得到基础名
         let suffixes = [
             ".7z", ".zip", ".tar.gz", ".tar.xz", ".tar", ".gz", ".xz", ".tgz", ".txz",
         ];
-        let mut output_name = input_name.to_string();
+        let mut base_name = input_name.to_string();
         for suffix in suffixes {
             if input_name.to_lowercase().ends_with(suffix) {
-                output_name = input_name[..input_name.len() - suffix.len()].to_string();
+                base_name = input_name[..input_name.len() - suffix.len()].to_string();
                 break;
             }
         }
-        Ok(format!("{}\\{}", input_parent, output_name))
+        // 始终作为子目录（带末尾分隔符），而不是同级文件
+        // 如果目标目录已存在，自动加 _N 后缀避免覆盖
+        let candidate = std::path::PathBuf::from(input_parent).join(&base_name);
+        let unique = next_unique_dir(&candidate);
+        Ok(unique.to_string_lossy().to_string())
     }
+}
+
+/// 给定一个候选目录路径，如果已存在则返回 `name_2`、`name_3`... 等不冲突的路径
+fn next_unique_dir(candidate: &Path) -> std::path::PathBuf {
+    if !candidate.exists() {
+        return candidate.to_path_buf();
+    }
+    let parent = candidate.parent().unwrap_or_else(|| Path::new("."));
+    let stem = candidate
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("output");
+    for n in 2..=999 {
+        let next = parent.join(format!("{}_{}", stem, n));
+        if !next.exists() {
+            return next;
+        }
+    }
+    // 兜底：所有 _N 都冲突，加时间戳
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    parent.join(format!("{}_{}", stem, ts))
 }

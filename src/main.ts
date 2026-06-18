@@ -40,6 +40,11 @@ let btnReset: HTMLButtonElement | null = null;
 let settingsModal: HTMLElement | null = null;
 let btnCloseSettings: HTMLButtonElement | null = null;
 let titlebarSettings: HTMLElement | null = null;
+let formatChip: HTMLElement | null = null;
+let formatChipValue: HTMLElement | null = null;
+let hwStripCores: HTMLElement | null = null;
+let hwStripUsage: HTMLElement | null = null;
+let hwStripMem: HTMLElement | null = null;
 
 const appWindow = getCurrentWindow();
 
@@ -73,6 +78,11 @@ function initApp() {
   settingsModal = document.getElementById("settings-modal") as HTMLElement;
   btnCloseSettings = document.getElementById("btn-close-settings") as HTMLButtonElement;
   titlebarSettings = document.getElementById("titlebar-settings") as HTMLElement;
+  formatChip = document.getElementById("format-chip") as HTMLElement;
+  formatChipValue = document.getElementById("format-chip-value") as HTMLElement;
+  hwStripCores = document.getElementById("hw-strip-cores") as HTMLElement;
+  hwStripUsage = document.getElementById("hw-strip-usage") as HTMLElement;
+  hwStripMem = document.getElementById("hw-strip-mem") as HTMLElement;
 
   // 标题栏按钮 - 优先绑定
   const minBtn = document.getElementById("titlebar-minimize");
@@ -218,7 +228,10 @@ function initApp() {
     if (autoUpdate) localStorage.setItem("auto-update", String(autoUpdate.checked));
 
     const formatSelect = document.getElementById("setting-default-format") as HTMLSelectElement;
-    if (formatSelect) localStorage.setItem("default-format", formatSelect.value);
+    if (formatSelect) {
+      localStorage.setItem("default-format", formatSelect.value);
+      refreshFormatChip(); // 同步更新首页格式标识
+    }
 
     settingsModal?.classList.remove("active");
   });
@@ -236,6 +249,14 @@ function initApp() {
       await invoke("register_file_associations");
       alert(t("settings.success"));
     } catch (e) { showError(String(e)); }
+  });
+
+  // 初始化格式标识 (BUG-08 修复)
+  refreshFormatChip();
+  formatChip?.addEventListener("click", () => {
+    settingsModal?.classList.add("active");
+    const formatSelect = document.getElementById("setting-default-format") as HTMLSelectElement;
+    if (formatSelect) formatSelect.value = localStorage.getItem("default-format") || "7z";
   });
 
   updateUIText();
@@ -261,25 +282,50 @@ function initApp() {
 }
 
 function startHardwareMonitoring() {
-  // 每 2 秒更新一次硬件信息
+  // 每 2 秒更新一次硬件信息 - 始终运行（包括首页），让用户随时能看到系统状态
+  let consecutiveFailures = 0;
+  const FAILURE_THRESHOLD = 5;
   setInterval(async () => {
     try {
-      // 只有在文件信息显示或进度显示时才更新，节省资源
-      if ((fileInfo && fileInfo.style.display === "block") ||
-        (progressContainer && progressContainer.style.display === "block")) {
-        const stats = await invoke<any>("get_hardware_info");
-        updateHardwareDisplay(stats);
-      }
+      const stats = await invoke<any>("get_hardware_info");
+      updateHardwareDisplay(stats);
+      consecutiveFailures = 0;
+      const strip = document.getElementById("hw-strip");
+      if (strip) strip.classList.remove("hw-strip-error");
     } catch (e) {
       console.error("Hardware monitor error:", e);
+      consecutiveFailures += 1;
+      if (consecutiveFailures >= FAILURE_THRESHOLD) {
+        const strip = document.getElementById("hw-strip");
+        if (strip) {
+          strip.classList.add("hw-strip-error");
+          strip.title = t("hw.monitor_failed") || "硬件监控已停止更新";
+        }
+      }
     }
   }, 2000);
 }
 
 function updateHardwareDisplay(data: any) {
-  if (cpuCores) cpuCores.textContent = data.cpu_cores.toString();
-  if (cpuUsage) cpuUsage.textContent = `${data.cpu_usage.toFixed(1)}%`;
-  if (availableMemory) availableMemory.textContent = `${data.available_memory_gb.toFixed(2)} GB`;
+  const coresStr = data.cpu_cores.toString();
+  const usageStr = `${data.cpu_usage.toFixed(1)}%`;
+  const memStr = `${data.available_memory_gb.toFixed(2)} GB`;
+
+  // 文件信息卡片里的硬件区
+  if (cpuCores) cpuCores.textContent = coresStr;
+  if (cpuUsage) cpuUsage.textContent = usageStr;
+  if (availableMemory) availableMemory.textContent = memStr;
+
+  // 首页实时硬件指示条
+  if (hwStripCores) hwStripCores.textContent = coresStr;
+  if (hwStripUsage) hwStripUsage.textContent = usageStr;
+  if (hwStripMem) hwStripMem.textContent = memStr;
+}
+
+function refreshFormatChip() {
+  if (!formatChipValue) return;
+  const fmt = localStorage.getItem("default-format") || "7z";
+  formatChipValue.textContent = fmt.startsWith(".") ? fmt : `.${fmt}`;
 }
 
 async function checkInitialPath() {
