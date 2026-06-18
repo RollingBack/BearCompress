@@ -138,8 +138,12 @@ async fn compress_files(window: tauri::Window, request: CompressRequest) -> Resu
         tauri::async_runtime::spawn(async move { file_analyzer::analyze_path(&path_for_analysis) });
     let handle_hw = tauri::async_runtime::spawn(async move { hardware::get_hardware_info() });
 
-    let file_analysis = handle_file.await.unwrap()?;
-    let hw_info = handle_hw.await.unwrap();
+    let file_analysis = handle_file
+        .await
+        .map_err(|e| format!("后台任务失败 (文件分析): {}", e))??;
+    let hw_info = handle_hw
+        .await
+        .map_err(|e| format!("后台任务失败 (硬件检测): {}", e))?;
 
     // 决定压缩策略
     let strategy = strategy::determine_compression_strategy(&file_analysis, &hw_info);
@@ -153,11 +157,13 @@ async fn compress_files(window: tauri::Window, request: CompressRequest) -> Resu
     )?;
 
     // 执行压缩 (使用 spawn_blocking 防止阻塞异步运行时)
+    // 在阻塞线程内启用 BELOW_NORMAL_PRIORITY，任务结束后自动恢复 (PriorityGuard RAII)
     let source_path = request.source_path.clone();
     let output_path_clone = output_path.clone();
     let strategy_clone = strategy.clone();
 
     tauri::async_runtime::spawn_blocking(move || {
+        let _priority_guard = sys_utils::PriorityGuard::new();
         compress::compress(&window, &source_path, &output_path_clone, &strategy_clone)
     })
     .await
@@ -187,8 +193,12 @@ async fn decompress_files(
         tauri::async_runtime::spawn(async move { file_analyzer::analyze_path(&path_for_analysis) });
     let handle_hw = tauri::async_runtime::spawn(async move { hardware::get_hardware_info() });
 
-    let file_analysis = handle_file.await.unwrap()?;
-    let hw_info = handle_hw.await.unwrap();
+    let file_analysis = handle_file
+        .await
+        .map_err(|e| format!("后台任务失败 (文件分析): {}", e))??;
+    let hw_info = handle_hw
+        .await
+        .map_err(|e| format!("后台任务失败 (硬件检测): {}", e))?;
 
     // 决定解压策略
     let strategy = strategy::determine_decompression_strategy(&file_analysis, &hw_info);
@@ -202,11 +212,13 @@ async fn decompress_files(
     )?;
 
     // 执行解压 (使用 spawn_blocking 防止阻塞异步运行时)
+    // 在阻塞线程内启用 BELOW_NORMAL_PRIORITY，任务结束后自动恢复 (PriorityGuard RAII)
     let source_path = request.source_path.clone();
     let output_path_clone = output_path.clone();
     let strategy_clone = strategy.clone();
 
     tauri::async_runtime::spawn_blocking(move || {
+        let _priority_guard = sys_utils::PriorityGuard::new();
         decompress::decompress(&window, &source_path, &output_path_clone, &strategy_clone)
     })
     .await
@@ -225,7 +237,8 @@ async fn register_file_associations() -> Result<(), String> {
 
 #[tauri::command]
 fn get_initial_path(state: State<'_, Mutex<Option<String>>>) -> Option<String> {
-    state.lock().unwrap().clone()
+    // 不要 .unwrap() Mutex - 如果 poisoning (其他线程 panic 时持锁) 会导致整个进程崩溃
+    state.lock().ok().and_then(|guard| guard.clone())
 }
 
 #[tauri::command]

@@ -108,12 +108,32 @@ pub fn decompress(
                     None => continue,
                 };
 
-                let name = outpath.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                // 中文文件名处理：先尝试 UTF-8，再用 GBK 兜底
+                // 注意：zip crate 的 file.name() 返回 &str，但可能因 CP437 编码导致中文乱码
+                let name = file.name().to_string();
+                let name_display = if name.is_empty() || name.contains('\u{FFFD}') {
+                    // 出现替换字符，尝试 GBK 解码
+                    let raw = file.name_raw();
+                    let gbk = encoding_rs::Encoding::for_label(b"gbk")
+                        .unwrap_or(encoding_rs::UTF_8);
+                    let (decoded, _, had_errors) = gbk.decode(raw);
+                    if had_errors {
+                        String::from_utf8_lossy(raw).to_string()
+                    } else {
+                        decoded.into_owned()
+                    }
+                } else {
+                    name.clone()
+                };
+                let short_name = std::path::Path::new(&name_display)
+                    .file_name()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or(name_display);
                 emit_progress(
                     window,
                     i + 1,
                     total,
-                    format!("正在提取 (ZIP): {}", name),
+                    format!("正在提取 (ZIP): {}", short_name),
                     None,
                     false,
                 );

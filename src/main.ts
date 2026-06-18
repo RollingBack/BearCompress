@@ -136,10 +136,14 @@ function initApp() {
   // 压缩按钮
   btnCompress.addEventListener("click", async () => {
     if (!currentPath) return;
+    if (btnCompress) btnCompress.disabled = true;
+    if (btnDecompress) btnDecompress.disabled = true;
     try {
       if (fileInfo) fileInfo.style.display = "none";
       showProgress(t("status.compressing"), t("status.preparing"), 10);
       const defaultFormat = localStorage.getItem("default-format") || "7z";
+      // 不要用 setTimeout 提前跳转：等待 invoke 真正返回（说明后端解压/压缩完成）
+      // 再让前端展示结果。中间的进度通过后端 emit "progress" 事件持续推送。
       const result = await invoke<string>("compress_files", {
         request: {
           source_path: currentPath,
@@ -147,28 +151,35 @@ function initApp() {
           format: defaultFormat
         }
       });
-      // 成功完成后显示 100%
       showProgress(t("status.completed"), t("status.completed"), 100, false, false);
-      setTimeout(() => showResult(t("result.compress_success"), result, true), 800);
+      showResult(t("result.compress_success"), result, true);
     } catch (error) {
       showError(String(error));
+    } finally {
+      if (btnCompress) btnCompress.disabled = false;
+      if (btnDecompress) btnDecompress.disabled = false;
     }
   });
 
   // 解压按钮
   btnDecompress.addEventListener("click", async () => {
     if (!currentPath) return;
+    if (btnCompress) btnCompress.disabled = true;
+    if (btnDecompress) btnDecompress.disabled = true;
     try {
       if (fileInfo) fileInfo.style.display = "none";
       showProgress(t("status.decompressing"), t("status.preparing"), 10);
+      // 等待 invoke 真正完成，不要 setTimeout 提前跳转到结果页
       const result = await invoke<string>("decompress_files", {
         request: { source_path: currentPath, output_path: null }
       });
-      // 成功完成后显示 100%
       showProgress(t("status.completed"), t("status.completed"), 100, false, false);
-      setTimeout(() => showResult(t("result.decompress_success"), result, true), 800);
+      showResult(t("result.decompress_success"), result, true);
     } catch (error) {
       showError(String(error));
+    } finally {
+      if (btnCompress) btnCompress.disabled = false;
+      if (btnDecompress) btnDecompress.disabled = false;
     }
   });
 
