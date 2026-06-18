@@ -272,6 +272,12 @@ fn compress_tar(
     let file = File::create(output).map_err(|e| format!("创建文件失败: {}", e))?;
     let writer = std::io::BufWriter::with_capacity(1024 * 1024, file);
 
+    // 顶层目录前缀：保留 source 的 basename 作为归档根，便于解压后保留原始目录结构
+    let top = source
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| format!("无法获取源路径名: {}", source.display()))?;
+
     match filter {
         Some("gz") => {
             emit_progress(
@@ -290,7 +296,7 @@ fn compress_tar(
             };
             let enc = GzEncoder::new(writer, level);
             let mut tar = tar::Builder::new(enc);
-            tar.append_dir_all(".", source)
+            tar.append_dir_all(top, source)
                 .map_err(|e| format!("TAR.GZ 错误: {}", e))?;
             emit_progress(window, 90, 100, "正在完成写入...".to_string(), None, false);
             tar.finish()
@@ -308,7 +314,7 @@ fn compress_tar(
             let level = strategy.compression_level.clamp(0, 9) as u32;
             let enc = XzEncoder::new(writer, level);
             let mut tar = tar::Builder::new(enc);
-            tar.append_dir_all(".", source)
+            tar.append_dir_all(top, source)
                 .map_err(|e| format!("TAR.XZ 错误: {}", e))?;
             emit_progress(window, 90, 100, "正在完成写入...".to_string(), None, false);
             tar.finish()
@@ -316,7 +322,7 @@ fn compress_tar(
         }
         _ => {
             let mut tar = tar::Builder::new(writer);
-            tar.append_dir_all(".", source)
+            tar.append_dir_all(top, source)
                 .map_err(|e| format!("TAR 错误: {}", e))?;
             tar.finish().map_err(|e| format!("TAR 完成失败: {}", e))?;
         }

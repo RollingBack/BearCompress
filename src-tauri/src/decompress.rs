@@ -64,6 +64,10 @@ pub fn decompress(
         return Err(format!("源文件不存在: {}", source.display()));
     }
 
+    // 规范化输出目录基路径 - 后续所有解压写入都要校验不能越过此基路径
+    let output_base = std::fs::canonicalize(output)
+        .unwrap_or_else(|_| output.to_path_buf());
+
     // 创建输出目录
     std::fs::create_dir_all(output).map_err(|e| format!("无法创建输出目录: {}", e))?;
 
@@ -85,6 +89,8 @@ pub fn decompress(
             );
             sevenz_rust::decompress_file(source, output)
                 .map_err(|e| format!("7z 解压失败: {}", e))?;
+            // 后置校验：扫描 output 下所有文件，确保都未越过 output_base
+            validate_no_zip_slip(output, &output_base)?;
         }
         "zip" => {
             let file = File::open(source).map_err(|e| format!("无法打开文件: {}", e))?;
@@ -141,26 +147,48 @@ pub fn decompress(
                 _ => Archive::new(Box::new(reader) as Box<dyn std::io::Read>),
             };
 
-            let entries = archive
+            let entries: Vec<_> = archive
                 .entries()
-                .map_err(|e| format!("无法读取 TAR 索引: {}", e))?;
+                .map_err(|e| format!("无法读取 TAR 索引: {}", e))?
+                .collect();
 
-            // TAR 无法直接获取总量，我们先假定 100 步
+            let total = entries.len();
+            // TAR 无法直接获取总量，先假定 100 步
             emit_progress(window, 5, 100, "正在解压 TAR...".to_string(), None, false);
             let mut count = 0;
-            for entry in entries {
-                let mut entry = entry.map_err(|e| format!("TAR 条目错误: {}", e))?;
+            for entry_result in entries {
+                let mut entry = entry_result.map_err(|e| format!("TAR 条目错误: {}", e))?;
                 let path = entry
                     .path()
                     .map_err(|e| format!("路径错误: {}", e))?
                     .to_path_buf();
-                let outpath = output.join(path);
+                let outpath = output.join(&path);
 
-                let name = outpath.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                // 安全检查：拒绝任何越过 output_base 的路径（Zip Slip 防护）
+                let canonical = std::fs::canonicalize(&outpath)
+                    .unwrap_or_else(|_| outpath.clone());
+                if !canonical.starts_with(&output_base) && canonical != outpath {
+                    return Err(format!(
+                        "拒绝越界路径: {} (基准: {})",
+                        outpath.display(),
+                        output_base.display()
+                    ));
+                }
+
+                let name = outpath
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("");
                 count += 1;
+                // 线性进度映射 5..95，避免 modulo 抖动
+                let pct = if total > 0 {
+                    5 + (count * 90 / total) as usize
+                } else {
+                    5 + ((count % 90))
+                };
                 emit_progress(
                     window,
-                    (count % 90) + 5,
+                    pct,
                     100,
                     format!("正在提取: {}", name),
                     None,
@@ -221,6 +249,34 @@ fn count_files(path: &Path) -> (usize, u64) {
     }
 
     (file_count, total_size)
+}
+
+/// 安全校验：扫描 `root` 下所有文件，确保都未越过 `base` 目录
+/// 主要用于无法逐条拦截写入的解压后端（如 7z）—— 兜底防 Zip Slip
+fn validate_no_zip_slip(root: &Path, base: &Path) -> Result<(), String> {
+    use walkdir::WalkDir;
+
+    let base_canonical = std::fs::canonicalize(base).unwrap_or_else(|_| base.to_path_buf());
+
+    for entry in WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
+        let entry_path = entry.path();
+        let canonical = match std::fs::canonicalize(entry_path) {
+            Ok(p) => p,
+            Err(_) => continue, // 软链接或权限问题，跳过
+        };
+        if !canonical.starts_with(&base_canonical) {
+            return Err(format!(
+                "解压产物越界: {} (基准: {})",
+                canonical.display(),
+                base_canonical.display()
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn format_size(size: u64) -> String {

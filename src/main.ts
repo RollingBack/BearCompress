@@ -395,8 +395,9 @@ function showLoading() {
 
 function showError(message: string) {
   console.error("Operation Error:", message);
-  showProgress(t("common.error" as any) || "错误", message, 0, true);
-  if (resultTitle) resultTitle.textContent = t("common.error" as any) || "操作失败";
+  const errTitle = t("common.error");
+  showProgress(errTitle || "错误", message, 0, true);
+  if (resultTitle) resultTitle.textContent = errTitle || "操作失败";
   if (resultContent) resultContent.textContent = message;
 
   // 保持错误状态可见

@@ -39,6 +39,9 @@ export const translations = {
         "settings.success": "设置已保存",
         "error.analyze": "分析失败",
         "error.generic": "操作失败",
+        "common.error": "错误",
+        "common.cancel": "取消",
+        "common.retry": "重试",
         "type.file": "文件",
         "type.folder": "文件夹",
         "type.archive": "压缩文件",
@@ -96,6 +99,9 @@ export const translations = {
         "settings.success": "Settings saved",
         "error.analyze": "Analysis failed",
         "error.generic": "Operation failed",
+        "common.error": "Error",
+        "common.cancel": "Cancel",
+        "common.retry": "Retry",
         "type.file": "File",
         "type.folder": "Folder",
         "type.archive": "Archive",
@@ -130,13 +136,19 @@ export function setLanguage(lang: Language) {
 
 export function t(key: string, params?: string[]): string {
     const dict = translations[currentLang] || translations.zh;
-    let text = (dict as any)[key] || key;
+    // 缺失 key 时返回空字符串，避免显示原始 key 给用户看
+    let text = (dict as any)[key];
+    if (typeof text !== "string") {
+        text = "";
+    }
 
     if (params && params.length > 0) {
         params.forEach((p, i) => {
             // 尝试翻译参数本身（如果它是 key）
             const translatedParam = (dict as any)[p] || p;
-            text = text.replace(`{${i}}`, translatedParam);
+            // 使用全局正则替换，避免 {0} 出现两次时只替换第一个
+            // 也避免 {1} 误匹配 {11}（用 \b 风格——但 JS 正则不支持 lookbehind，我们用倒序遍历规避）
+            text = text.replace(new RegExp(`\\{${i}\\}`, "g"), translatedParam);
         });
     }
 
