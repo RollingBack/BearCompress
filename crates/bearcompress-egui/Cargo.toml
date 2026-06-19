@@ -1,0 +1,11 @@
+[package]
+name = "bearcompress-egui"
+version = "0.1.0"
+edition = "2021"
+description = "BearCompress egui desktop binary — lightweight native UI"
+
+[dependencies]
+bearcompress-core = { path = "../bearcompress-core" }
+eframe = { version = "0.34", default-features = false, features = ["default_fonts", "glow"] }
+egui = "0.34"
+rfd = "0.15"
