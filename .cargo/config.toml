@@ -1,0 +1,7 @@
+# BearCompress Cargo build configuration
+# 见 docs/build-perf-notes.md 的实测结论
+
+[profile.dev]
+# 开发期主用 - dev 档 codegen-units=256 让 rustc 后端并行，单文件改动加速明显
+codegen-units = 256
+debug = 1   # 只生成最少调试信息 (line tables + DWARF 跳过)
