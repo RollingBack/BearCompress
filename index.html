@@ -11,7 +11,6 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@400;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="/src/styles.css" />
   <script type="module" src="/src/main.ts"></script>
 </head>
 
@@ -47,7 +46,19 @@
   <div class="app-container">
     <header class="header">
       <div class="logo-container">
-        <img src="src/assets/logo.png" alt="BearCompress Logo" class="logo-img">
+        <svg class="logo-img" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <circle cx="32" cy="32" r="30" fill="url(#logoGrad)" opacity="0.2"/>
+          <path d="M20 42c0-8 4-14 12-14s12 6 12 14" stroke="#a855f7" stroke-width="3" stroke-linecap="round"/>
+          <circle cx="26" cy="28" r="3" fill="#06b6d4"/>
+          <circle cx="38" cy="28" r="3" fill="#06b6d4"/>
+          <path d="M28 36h8" stroke="#ec4899" stroke-width="2" stroke-linecap="round"/>
+          <defs>
+            <linearGradient id="logoGrad" x1="0" y1="0" x2="64" y2="64">
+              <stop stop-color="#a855f7"/>
+              <stop offset="1" stop-color="#06b6d4"/>
+            </linearGradient>
+          </defs>
+        </svg>
         <h1 class="title" data-i18n="app.title">BearCompress</h1>
       </div>
       <p class="subtitle" data-i18n="app.subtitle">智能检测 · 自动优化 · 极致压缩</p>
@@ -117,7 +128,7 @@
             <line x1="12" y1="15" x2="12" y2="3" />
           </svg>
           <span class="format-chip-label" data-i18n="info.default_format_label">默认格式</span>
-          <span class="format-chip-value" id="format-chip-value">.7z</span>
+          <span class="format-chip-value" id="format-chip-value">.tar.zst</span>
         </div>
 
         <div class="info-grid">
@@ -191,7 +202,17 @@
         <div class="progress-bar">
           <div class="progress-fill" id="progress-fill"></div>
         </div>
-        <p class="progress-message" id="progress-message"></p>
+        <div class="progress-actions">
+          <button id="btn-pause-operation" class="btn btn-small" type="button">
+            <span data-i18n="btn.pause">暂停</span>
+          </button>
+          <button id="btn-resume-operation" class="btn btn-small" type="button" style="display:none">
+            <span data-i18n="btn.resume">继续</span>
+          </button>
+          <button id="btn-cancel-operation" class="btn btn-small btn-cancel" type="button">
+            <span data-i18n="btn.cancel">取消</span>
+          </button>
+        </div>
       </div>
 
       <!-- 结果显示 -->
@@ -203,7 +224,15 @@
           </svg>
           <span class="result-title" id="result-title" data-i18n="status.completed">操作完成</span>
         </div>
-        <div class="result-content" id="result-content"></div>
+        <div class="result-content selectable" id="result-content"></div>
+        <div class="result-actions">
+          <button class="btn btn-small" id="btn-open-folder" type="button">
+            <span data-i18n="result.open_folder">打开文件夹</span>
+          </button>
+          <button class="btn btn-small" id="btn-copy-path" type="button">
+            <span data-i18n="result.copy_path">复制路径</span>
+          </button>
+        </div>
         <button class="btn btn-reset" id="btn-reset">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
@@ -216,6 +245,7 @@
 
   </div>
   <div id="settings-modal" class="modal">
+    <div class="modal-backdrop" id="settings-backdrop"></div>
     <div class="modal-content glass">
       <h2 data-i18n="settings.title">应用设置</h2>
 
@@ -230,37 +260,43 @@
       <div class="settings-group">
         <label data-i18n="settings.default_format">默认压缩格式</label>
         <select id="setting-default-format" class="btn-small">
+          <option value="zst">.tar.zst / .zst (ZSTD，推荐)</option>
           <option value="7z">.7z</option>
           <option value="zip">.zip</option>
           <option value="tar.gz">.tar.gz</option>
           <option value="tar.xz">.tar.xz</option>
-          <option value="zst">.tar.zst (ZSTD)</option>
         </select>
+        <p class="settings-hint">单文件 → .zst，目录 → .tar.zst</p>
       </div>
 
       <div class="settings-group">
-        <label data-i18n="settings.updates">软件更新</label>
-        <div class="toggle-row">
-          <span data-i18n="settings.auto_update">自动检查更新</span>
-          <input type="checkbox" id="setting-auto-update">
-        </div>
-        <button id="btn-check-update" class="btn-small" data-i18n="settings.updates">检查更新</button>
+        <label data-i18n="settings.compression_tier">压缩档位</label>
+        <select id="setting-compression-tier" class="btn-small">
+          <option value="auto" data-i18n="settings.tier_auto">自动（根据负载）</option>
+          <option value="fast" data-i18n="settings.tier_fast">极速</option>
+          <option value="normal" data-i18n="settings.tier_normal">正常</option>
+          <option value="extreme" data-i18n="settings.tier_extreme">极限</option>
+        </select>
       </div>
 
       <div class="settings-group">
         <label data-i18n="settings.shell">系统功能</label>
         <button id="btn-register-menu" class="btn-small" data-i18n="settings.context_menu">注册右键菜单</button>
+        <button id="btn-unregister-menu" class="btn-small" data-i18n="settings.context_menu_remove">取消右键菜单</button>
         <button id="btn-register-assoc" class="btn-small" data-i18n="settings.file_assoc">注册文件关联</button>
+        <button id="btn-unregister-assoc" class="btn-small" data-i18n="settings.file_assoc_remove">取消文件关联</button>
+        <button id="btn-unregister-all" class="btn-small btn-secondary" data-i18n="settings.shell_remove_all">取消全部系统集成</button>
       </div>
 
       <div class="modal-actions">
+        <button id="btn-cancel-settings" class="btn btn-secondary" type="button" data-i18n="settings.cancel">取消</button>
         <button id="btn-close-settings" class="btn-primary" data-i18n="settings.save">保存并关闭</button>
       </div>
     </div>
   </div>
 
   <footer class="footer">
-    <p>© 2024 BearCompress · 智能检测 · 自动优化</p>
+    <p>© 2026 BearCompress · 智能检测 · 自动优化</p>
   </footer>
 </body>
 

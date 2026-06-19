@@ -675,17 +675,71 @@ body {
   font-size: 0.9rem;
 }
 
+.file-path,
+.result-content.selectable,
+.result-content.selectable *,
+.selectable,
+.selectable * {
+  user-select: text;
+  cursor: text;
+}
+
+.settings-hint {
+  font-size: 0.75rem;
+  color: var(--text-dim);
+  margin: 0.25rem 0 0;
+}
+
+.progress-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.progress-actions .btn-cancel {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.result-actions {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: center;
+  margin-bottom: 1rem;
+}
+
+.result-actions .btn-small {
+  flex: 1;
+  justify-content: center;
+}
+
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+}
+
 .modal-actions {
   display: flex;
+  gap: 0.75rem;
   justify-content: stretch;
-  /* Stretch button to fill */
   margin-top: 2rem;
 }
 
-.modal-actions .btn-primary {
-  width: 100%;
+.modal-actions .btn-primary,
+.modal-actions .btn-secondary {
+  flex: 1;
   padding: 0.8rem;
   justify-content: center;
+}
+
+.modal-content {
+  position: relative;
+  z-index: 1;
+}
+
+.modal-actions .btn-primary {
+  width: auto;
 }
 
 @media (max-width: 640px) {

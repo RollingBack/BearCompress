@@ -2,17 +2,16 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { t, getLanguage, setLanguage, Language } from "./i18n";
-
-// 禁止右键菜单 - 顶层全局拦截
-document.addEventListener("contextmenu", (e) => {
-  e.preventDefault();
-}, { capture: true });
 
 console.log("BearCompress script 开始加载");
 
 // 状态管理
 let currentPath: string | null = null;
+let lastOutputPath: string | null = null;
+let hwTimer: ReturnType<typeof setInterval> | null = null;
+let operationInProgress = false;
 
 // DOM元素
 let dropZone: HTMLElement | null = null;
@@ -39,6 +38,13 @@ let resultTitle: HTMLElement | null = null;
 let btnReset: HTMLButtonElement | null = null;
 let settingsModal: HTMLElement | null = null;
 let btnCloseSettings: HTMLButtonElement | null = null;
+let btnCancelSettings: HTMLButtonElement | null = null;
+let btnCancelOperation: HTMLButtonElement | null = null;
+let btnPauseOperation: HTMLButtonElement | null = null;
+let btnResumeOperation: HTMLButtonElement | null = null;
+let btnOpenFolder: HTMLButtonElement | null = null;
+let btnCopyPath: HTMLButtonElement | null = null;
+let settingsBackdrop: HTMLElement | null = null;
 let titlebarSettings: HTMLElement | null = null;
 let formatChip: HTMLElement | null = null;
 let formatChipValue: HTMLElement | null = null;
@@ -77,6 +83,13 @@ function initApp() {
   btnReset = document.getElementById("btn-reset") as HTMLButtonElement;
   settingsModal = document.getElementById("settings-modal") as HTMLElement;
   btnCloseSettings = document.getElementById("btn-close-settings") as HTMLButtonElement;
+  btnCancelSettings = document.getElementById("btn-cancel-settings") as HTMLButtonElement;
+  btnCancelOperation = document.getElementById("btn-cancel-operation") as HTMLButtonElement;
+  btnPauseOperation = document.getElementById("btn-pause-operation") as HTMLButtonElement;
+  btnResumeOperation = document.getElementById("btn-resume-operation") as HTMLButtonElement;
+  btnOpenFolder = document.getElementById("btn-open-folder") as HTMLButtonElement;
+  btnCopyPath = document.getElementById("btn-copy-path") as HTMLButtonElement;
+  settingsBackdrop = document.getElementById("settings-backdrop");
   titlebarSettings = document.getElementById("titlebar-settings") as HTMLElement;
   formatChip = document.getElementById("format-chip") as HTMLElement;
   formatChipValue = document.getElementById("format-chip-value") as HTMLElement;
@@ -92,7 +105,17 @@ function initApp() {
     minBtn.onclick = () => appWindow.minimize();
   }
   if (closeBtn) {
-    closeBtn.onclick = () => appWindow.close();
+    closeBtn.onclick = async () => {
+      if (operationInProgress) {
+        try {
+          await invoke("hide_to_tray");
+        } catch (e) {
+          console.warn("hide_to_tray failed:", e);
+        }
+      } else {
+        appWindow.close();
+      }
+    };
   }
 
   // 检查关键元素
@@ -141,21 +164,25 @@ function initApp() {
     try {
       if (fileInfo) fileInfo.style.display = "none";
       showProgress(t("status.compressing"), t("status.preparing"), 10);
-      const defaultFormat = localStorage.getItem("default-format") || "7z";
-      // 不要用 setTimeout 提前跳转：等待 invoke 真正返回（说明后端解压/压缩完成）
-      // 再让前端展示结果。中间的进度通过后端 emit "progress" 事件持续推送。
-      const result = await invoke<string>("compress_files", {
+      operationInProgress = true;
+      setOperationControls(true);
+      const defaultFormat = localStorage.getItem("default-format") || "zst";
+      const compressionTier = localStorage.getItem("compression-tier") || "auto";
+      const result = await invoke<{ summary: string; output_path: string }>("compress_files", {
         request: {
           source_path: currentPath,
           output_path: null,
-          format: defaultFormat
+          format: defaultFormat,
+          compression_tier: compressionTier,
         }
       });
+      lastOutputPath = result.output_path;
       showProgress(t("status.completed"), t("status.completed"), 100, false, false);
-      showResult(t("result.compress_success"), result, true);
+      showResult(t("result.compress_success"), result.summary, true);
     } catch (error) {
       showError(String(error));
     } finally {
+      setOperationControls(false);
       if (btnCompress) btnCompress.disabled = false;
       if (btnDecompress) btnDecompress.disabled = false;
     }
@@ -169,15 +196,18 @@ function initApp() {
     try {
       if (fileInfo) fileInfo.style.display = "none";
       showProgress(t("status.decompressing"), t("status.preparing"), 10);
-      // 等待 invoke 真正完成，不要 setTimeout 提前跳转到结果页
-      const result = await invoke<string>("decompress_files", {
+      operationInProgress = true;
+      setOperationControls(true);
+      const result = await invoke<{ summary: string; output_path: string }>("decompress_files", {
         request: { source_path: currentPath, output_path: null }
       });
+      lastOutputPath = result.output_path;
       showProgress(t("status.completed"), t("status.completed"), 100, false, false);
-      showResult(t("result.decompress_success"), result, true);
+      showResult(t("result.decompress_success"), result.summary, true);
     } catch (error) {
       showError(String(error));
     } finally {
+      setOperationControls(false);
       if (btnCompress) btnCompress.disabled = false;
       if (btnDecompress) btnDecompress.disabled = false;
     }
@@ -211,21 +241,20 @@ function initApp() {
   });
 
   // 设置按钮
-  titlebarSettings?.addEventListener("click", () => {
-    settingsModal?.classList.add("active");
-    // 加载当前设置
+  titlebarSettings?.addEventListener("click", () => openSettings());
+
+  const loadSettingsIntoForm = () => {
     const langSelect = document.getElementById("setting-language") as HTMLSelectElement;
     if (langSelect) langSelect.value = getLanguage();
 
-    const autoUpdate = document.getElementById("setting-auto-update") as HTMLInputElement;
-    if (autoUpdate) autoUpdate.checked = localStorage.getItem("auto-update") === "true";
-
     const formatSelect = document.getElementById("setting-default-format") as HTMLSelectElement;
-    if (formatSelect) formatSelect.value = localStorage.getItem("default-format") || "7z";
-  });
+    if (formatSelect) formatSelect.value = localStorage.getItem("default-format") || "zst";
 
-  // 关闭设置
-  btnCloseSettings?.addEventListener("click", () => {
+    const tierSelect = document.getElementById("setting-compression-tier") as HTMLSelectElement;
+    if (tierSelect) tierSelect.value = localStorage.getItem("compression-tier") || "auto";
+  };
+
+  const saveSettingsFromForm = () => {
     const langSelect = document.getElementById("setting-language") as HTMLSelectElement;
     if (langSelect) {
       const newLang = langSelect.value as Language;
@@ -235,16 +264,83 @@ function initApp() {
       }
     }
 
-    const autoUpdate = document.getElementById("setting-auto-update") as HTMLInputElement;
-    if (autoUpdate) localStorage.setItem("auto-update", String(autoUpdate.checked));
-
     const formatSelect = document.getElementById("setting-default-format") as HTMLSelectElement;
     if (formatSelect) {
       localStorage.setItem("default-format", formatSelect.value);
-      refreshFormatChip(); // 同步更新首页格式标识
+      refreshFormatChip();
     }
 
-    settingsModal?.classList.remove("active");
+    const tierSelect = document.getElementById("setting-compression-tier") as HTMLSelectElement;
+    if (tierSelect) {
+      localStorage.setItem("compression-tier", tierSelect.value);
+    }
+  };
+
+  const closeSettings = () => settingsModal?.classList.remove("active");
+
+  // 关闭设置（保存）
+  btnCloseSettings?.addEventListener("click", () => {
+    saveSettingsFromForm();
+    closeSettings();
+  });
+
+  btnCancelSettings?.addEventListener("click", closeSettings);
+  settingsBackdrop?.addEventListener("click", closeSettings);
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && settingsModal?.classList.contains("active")) {
+      closeSettings();
+    }
+  });
+
+  btnCancelOperation?.addEventListener("click", async () => {
+    try {
+      await invoke("cancel_operation");
+      setOperationControls(false);
+      showError(t("btn.cancel") || "已取消");
+    } catch (e) {
+      console.warn("Cancel failed:", e);
+    }
+  });
+
+  btnPauseOperation?.addEventListener("click", async () => {
+    try {
+      await invoke("pause_operation");
+      if (btnPauseOperation) btnPauseOperation.style.display = "none";
+      if (btnResumeOperation) btnResumeOperation.style.display = "";
+      if (progressStatus) progressStatus.textContent = t("status.paused");
+    } catch (e) {
+      console.warn("Pause failed:", e);
+    }
+  });
+
+  btnResumeOperation?.addEventListener("click", async () => {
+    try {
+      await invoke("resume_operation");
+      if (btnResumeOperation) btnResumeOperation.style.display = "none";
+      if (btnPauseOperation) btnPauseOperation.style.display = "";
+    } catch (e) {
+      console.warn("Resume failed:", e);
+    }
+  });
+
+  btnOpenFolder?.addEventListener("click", async () => {
+    if (!lastOutputPath) return;
+    try {
+      await revealItemInDir(lastOutputPath);
+    } catch {
+      showError(t("error.generic"));
+    }
+  });
+
+  btnCopyPath?.addEventListener("click", async () => {
+    if (!lastOutputPath) return;
+    try {
+      await navigator.clipboard.writeText(lastOutputPath);
+      if (btnCopyPath) btnCopyPath.title = t("result.path_copied");
+    } catch {
+      showError(t("error.clipboard_failed"));
+    }
   });
 
   // 注册功能 (占位)
@@ -262,18 +358,55 @@ function initApp() {
     } catch (e) { showError(String(e)); }
   });
 
+  document.getElementById("btn-unregister-menu")?.addEventListener("click", async () => {
+    try {
+      await invoke("unregister_context_menu");
+      alert(t("settings.unregister_success"));
+    } catch (e) { showError(String(e)); }
+  });
+
+  document.getElementById("btn-unregister-assoc")?.addEventListener("click", async () => {
+    try {
+      await invoke("unregister_file_associations");
+      alert(t("settings.unregister_success"));
+    } catch (e) { showError(String(e)); }
+  });
+
+  document.getElementById("btn-unregister-all")?.addEventListener("click", async () => {
+    try {
+      await invoke("unregister_shell_integration");
+      alert(t("settings.unregister_success"));
+    } catch (e) { showError(String(e)); }
+  });
+
   // 初始化格式标识 (BUG-08 修复)
   refreshFormatChip();
   formatChip?.addEventListener("click", () => {
-    settingsModal?.classList.add("active");
-    const formatSelect = document.getElementById("setting-default-format") as HTMLSelectElement;
-    if (formatSelect) formatSelect.value = localStorage.getItem("default-format") || "7z";
+    openSettings();
   });
+
+  function openSettings() {
+    settingsModal?.classList.add("active");
+    loadSettingsIntoForm();
+  }
 
   updateUIText();
 
   // 启动实时硬件监控
   startHardwareMonitoring();
+
+  window.addEventListener("beforeunload", stopHardwareMonitoring);
+  let hwVisibilityTimer: ReturnType<typeof setTimeout> | null = null;
+  document.addEventListener("visibilitychange", () => {
+    if (hwVisibilityTimer) clearTimeout(hwVisibilityTimer);
+    hwVisibilityTimer = setTimeout(() => {
+      if (document.hidden) {
+        stopHardwareMonitoring();
+      } else if (!hwTimer) {
+        startHardwareMonitoring();
+      }
+    }, 200);
+  });
 
   // 处理启动参数 (如果从右键或关联打开)
   checkInitialPath();
@@ -293,10 +426,12 @@ function initApp() {
 }
 
 function startHardwareMonitoring() {
-  // 每 2 秒更新一次硬件信息 - 始终运行（包括首页），让用户随时能看到系统状态
+  if (hwTimer) return;
   let consecutiveFailures = 0;
   const FAILURE_THRESHOLD = 5;
-  setInterval(async () => {
+  const intervalMs = () => (operationInProgress ? 5000 : 2000);
+
+  const tick = async () => {
     try {
       const stats = await invoke<any>("get_hardware_info");
       updateHardwareDisplay(stats);
@@ -314,11 +449,26 @@ function startHardwareMonitoring() {
         }
       }
     }
-  }, 2000);
+  };
+
+  tick();
+  const scheduleNext = () => {
+    const ms = intervalMs();
+    hwTimer = setTimeout(() => { tick(); scheduleNext(); }, ms);
+  };
+  scheduleNext();
+}
+
+function stopHardwareMonitoring() {
+  if (hwTimer) {
+    clearTimeout(hwTimer);
+    hwTimer = null;
+  }
 }
 
 function updateHardwareDisplay(data: any) {
-  const coresStr = data.cpu_cores.toString();
+  const est = data.cores_estimated ? ` ${t("info.cores_estimated")}` : "";
+  const coresStr = `${data.cpu_cores}${est}`;
   const usageStr = `${data.cpu_usage.toFixed(1)}%`;
   const memStr = `${data.available_memory_gb.toFixed(2)} GB`;
 
@@ -335,8 +485,9 @@ function updateHardwareDisplay(data: any) {
 
 function refreshFormatChip() {
   if (!formatChipValue) return;
-  const fmt = localStorage.getItem("default-format") || "7z";
-  formatChipValue.textContent = fmt.startsWith(".") ? fmt : `.${fmt}`;
+  const fmt = localStorage.getItem("default-format") || "zst";
+  const display = fmt === "zst" ? ".tar.zst" : (fmt.startsWith(".") ? fmt : `.${fmt}`);
+  formatChipValue.textContent = display;
 }
 
 async function checkInitialPath() {
@@ -375,8 +526,12 @@ function updateUIText() {
 // 处理文件选择
 async function handleFileSelect(path: string) {
   try {
-    showLoading();
-    const response = await invoke<any>("analyze_path", { path: path });
+    showProgress(t("status.analyzing"), t("status.analyzing"), 0, false, true);
+    const compressionTier = localStorage.getItem("compression-tier") || "auto";
+    const response = await invoke<any>("analyze_path", {
+      request: { path, compression_tier: compressionTier },
+    });
+    if (progressContainer) progressContainer.style.display = "none";
     if (response.success) {
       currentPath = path;
       displayFileInfo(response);
@@ -390,7 +545,10 @@ async function handleFileSelect(path: string) {
         console.log("Analysis Success:", t(response.message_key, response.message_params));
       }
     } else {
-      showError(response.message);
+      const msg = response.message_key
+        ? t(response.message_key, response.message_params)
+        : response.message;
+      showError(msg || response.message);
     }
   } catch (error) {
     showError(`${t("error.analyze")}: ${error}`);
@@ -442,13 +600,9 @@ function displayFileInfo(data: any) {
   }
 }
 
-function showLoading() {
-  if (progressContainer) progressContainer.style.display = "none";
-  if (resultContainer) resultContainer.style.display = "none";
-}
-
 function showError(message: string) {
   console.error("Operation Error:", message);
+  setOperationControls(false);
   const errTitle = t("common.error");
   showProgress(errTitle || "错误", message, 0, true);
   if (resultTitle) resultTitle.textContent = errTitle || "操作失败";
@@ -461,11 +615,19 @@ function showError(message: string) {
   if (dropZone) dropZone.style.display = "none";
 }
 
+function setOperationControls(active: boolean) {
+  operationInProgress = active;
+  if (btnPauseOperation) btnPauseOperation.style.display = active ? "" : "none";
+  if (btnResumeOperation) btnResumeOperation.style.display = "none";
+  if (btnCancelOperation) btnCancelOperation.style.display = active ? "" : "none";
+}
+
 function showProgress(title: string, status: string, percent: number, isError: boolean = false, isIndeterminate: boolean = false) {
   if (!progressTitle || !progressStatus || !progressFill || !progressContainer) return;
 
   // 确保容器可见
   progressContainer.style.display = "block";
+  setOperationControls(!isError && percent < 100);
 
   progressTitle.textContent = title;
   progressStatus.textContent = status;
@@ -497,6 +659,7 @@ function showProgress(title: string, status: string, percent: number, isError: b
 function showResult(title: string, message: string, isSuccess: boolean = true) {
   if (!resultTitle || !resultContent || !progressContainer || !resultContainer) return;
 
+  setOperationControls(false);
   resultTitle.textContent = title;
   resultContent.textContent = message;
   progressContainer.style.display = "none";
@@ -512,6 +675,7 @@ function showResult(title: string, message: string, isSuccess: boolean = true) {
 
 function resetUI() {
   currentPath = null;
+  lastOutputPath = null;
   if (dropZone) dropZone.style.display = "block";
   const dzButtons = document.querySelector(".drop-zone-buttons") as HTMLElement;
   if (dzButtons) dzButtons.style.display = "flex";
