@@ -12,6 +12,7 @@ let currentPath: string | null = null;
 let lastOutputPath: string | null = null;
 let hwTimer: ReturnType<typeof setInterval> | null = null;
 let operationInProgress = false;
+let operationPaused = false;
 
 // DOM元素
 let dropZone: HTMLElement | null = null;
@@ -165,6 +166,7 @@ function initApp() {
       if (fileInfo) fileInfo.style.display = "none";
       showProgress(t("status.compressing"), t("status.preparing"), 10);
       operationInProgress = true;
+      operationPaused = false;
       setOperationControls(true);
       const defaultFormat = localStorage.getItem("default-format") || "zst";
       const compressionTier = localStorage.getItem("compression-tier") || "auto";
@@ -197,6 +199,7 @@ function initApp() {
       if (fileInfo) fileInfo.style.display = "none";
       showProgress(t("status.decompressing"), t("status.preparing"), 10);
       operationInProgress = true;
+      operationPaused = false;
       setOperationControls(true);
       const result = await invoke<{ summary: string; output_path: string }>("decompress_files", {
         request: { source_path: currentPath, output_path: null }
@@ -296,6 +299,7 @@ function initApp() {
   btnCancelOperation?.addEventListener("click", async () => {
     try {
       await invoke("cancel_operation");
+      operationPaused = false;
       setOperationControls(false);
       showError(t("btn.cancel") || "已取消");
     } catch (e) {
@@ -306,6 +310,7 @@ function initApp() {
   btnPauseOperation?.addEventListener("click", async () => {
     try {
       await invoke("pause_operation");
+      operationPaused = true;
       if (btnPauseOperation) btnPauseOperation.style.display = "none";
       if (btnResumeOperation) btnResumeOperation.style.display = "";
       if (progressStatus) progressStatus.textContent = t("status.paused");
@@ -317,6 +322,7 @@ function initApp() {
   btnResumeOperation?.addEventListener("click", async () => {
     try {
       await invoke("resume_operation");
+      operationPaused = false;
       if (btnResumeOperation) btnResumeOperation.style.display = "none";
       if (btnPauseOperation) btnPauseOperation.style.display = "";
     } catch (e) {
@@ -617,9 +623,16 @@ function showError(message: string) {
 
 function setOperationControls(active: boolean) {
   operationInProgress = active;
-  if (btnPauseOperation) btnPauseOperation.style.display = active ? "" : "none";
-  if (btnResumeOperation) btnResumeOperation.style.display = "none";
-  if (btnCancelOperation) btnCancelOperation.style.display = active ? "" : "none";
+  if (operationPaused) {
+    // User explicitly paused — keep resume button visible
+    if (btnPauseOperation) btnPauseOperation.style.display = "none";
+    if (btnResumeOperation) btnResumeOperation.style.display = "";
+    if (btnCancelOperation) btnCancelOperation.style.display = active ? "" : "none";
+  } else {
+    if (btnPauseOperation) btnPauseOperation.style.display = active ? "" : "none";
+    if (btnResumeOperation) btnResumeOperation.style.display = "none";
+    if (btnCancelOperation) btnCancelOperation.style.display = active ? "" : "none";
+  }
 }
 
 function showProgress(title: string, status: string, percent: number, isError: boolean = false, isIndeterminate: boolean = false) {
@@ -660,6 +673,7 @@ function showResult(title: string, message: string, isSuccess: boolean = true) {
   if (!resultTitle || !resultContent || !progressContainer || !resultContainer) return;
 
   setOperationControls(false);
+  operationPaused = false;
   resultTitle.textContent = title;
   resultContent.textContent = message;
   progressContainer.style.display = "none";
@@ -676,6 +690,7 @@ function showResult(title: string, message: string, isSuccess: boolean = true) {
 function resetUI() {
   currentPath = null;
   lastOutputPath = null;
+  operationPaused = false;
   if (dropZone) dropZone.style.display = "block";
   const dzButtons = document.querySelector(".drop-zone-buttons") as HTMLElement;
   if (dzButtons) dzButtons.style.display = "flex";
