@@ -31,6 +31,7 @@ fn bench_format(
         entry_paths: Some(bearcompress_core::collect_entries(source)),
         cancel: None,
         compute_output_sha256: false,
+        crypto: None,
     };
 
     let start = Instant::now();

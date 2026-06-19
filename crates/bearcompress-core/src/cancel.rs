@@ -1,4 +1,5 @@
-use crate::error::{msg, Result};
+use crate::error::{err, Result};
+use crate::i18n_message::i18n;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -41,7 +42,7 @@ impl CancelToken {
     pub fn check(&self) -> Result<()> {
         loop {
             if self.is_cancelled() {
-                return Err(msg("操作已取消"));
+                return Err(err(i18n("error.cancelled")));
             }
             if !self.is_paused() {
                 return Ok(());
@@ -53,7 +54,7 @@ impl CancelToken {
     /// 流式阶段仅检查取消（不支持暂停）。
     pub fn check_cancel_only(&self) -> Result<()> {
         if self.is_cancelled() {
-            Err(msg("操作已取消"))
+            Err(err(i18n("error.cancelled")))
         } else {
             Ok(())
         }

@@ -1,6 +1,8 @@
+use crate::crypto::ArchiveCrypto;
 use crate::analysis::{analyze_path, collect_entries, format_size, FileAnalysis};
 use crate::cancel::CancelToken;
-use crate::error::{msg, Result};
+use crate::error::{err, Result};
+use crate::i18n_message::{i18n, i18n1, i18n2, i18n6, I18nMessage};
 use crate::format::ArchiveFormat;
 use crate::progress::{Progress, ProgressReporter};
 use crate::strategy::CompressionStrategy;
@@ -27,6 +29,8 @@ pub struct CompressRequest {
     pub cancel: Option<CancelToken>,
     /// 为 true 时在写入输出文件时同步计算 SHA-256，避免压缩后再读一遍
     pub compute_output_sha256: bool,
+    /// When set, encrypts ZIP / 7Z output (ignored for other formats).
+    pub crypto: Option<ArchiveCrypto>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -42,9 +46,22 @@ pub struct CompressResult {
 }
 
 impl CompressResult {
+    pub fn summary_message(&self) -> I18nMessage {
+        i18n6(
+            "result.compress_summary",
+            self.output_path.display().to_string(),
+            self.format.label().to_string(),
+            format_size(self.original_size),
+            format_size(self.compressed_size),
+            format!("{:.1}", self.ratio_percent),
+            format!("{:.2}", self.duration_secs),
+        )
+    }
+
+    /// English CLI fallback (not localized).
     pub fn summary(&self) -> String {
         format!(
-            "压缩完成！\n输出: {}\n格式: {}\n原始大小: {}\n压缩后大小: {}\n压缩率: {:.1}%\n耗时: {:.2}秒",
+            "Output: {}\nFormat: {}\nOriginal: {}\nCompressed: {}\nRatio: {:.1}%\nTime: {:.2}s",
             self.output_path.display(),
             self.format.label(),
             format_size(self.original_size),
@@ -63,7 +80,7 @@ pub fn compress(
     let output = &request.output;
 
     if !source.exists() {
-        return Err(msg(format!("源路径不存在: {}", source.display())));
+        return Err(err(i18n1("error.source_not_found", source.display().to_string())));
     }
 
     let file_analysis = match &request.analysis {
@@ -71,12 +88,23 @@ pub fn compress(
         None => analyze_path(source)?,
     };
 
+    let format = ArchiveFormat::from_output_path(output).unwrap_or(request.format);
+    crate::disk::check_compress_disk_space(&file_analysis, output, format)?;
+
     if let Some(parent) = output.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| msg(format!("无法创建输出目录: {}", e)))?;
+        std::fs::create_dir_all(parent).map_err(|e| err(i18n1("error.output_dir_create", e.to_string())))?;
     }
 
     let start_time = Instant::now();
-    let format = ArchiveFormat::from_output_path(output).unwrap_or(request.format);
+    if request
+        .crypto
+        .as_ref()
+        .is_some_and(ArchiveCrypto::is_enabled)
+        && !matches!(format, ArchiveFormat::Zip | ArchiveFormat::SevenZ)
+    {
+        return Err(err(i18n("error.encryption_format_unsupported")));
+    }
+    let crypto = request.crypto.as_ref();
     let cancel = request.cancel.as_ref();
     let entries = request.entry_paths.or_else(|| {
         if file_analysis.is_single_file {
@@ -92,7 +120,7 @@ pub fn compress(
     let compress_result = match format {
         ArchiveFormat::SevenZ => {
             if file_analysis.is_single_file {
-                compress_7z_single(progress, source, output, &request.strategy, cancel)
+                compress_7z_single(progress, source, output, &request.strategy, cancel, crypto)
             } else {
                 compress_7z_dir(
                     progress,
@@ -101,6 +129,7 @@ pub fn compress(
                     entries.as_deref(),
                     &request.strategy,
                     cancel,
+                    crypto,
                 )
             }
         }
@@ -112,6 +141,7 @@ pub fn compress(
                 entries.as_deref(),
                 &request.strategy,
                 cancel,
+                crypto,
             )
         }
         ArchiveFormat::Tar => {
@@ -143,7 +173,7 @@ pub fn compress(
     if let Some(token) = cancel {
         if token.is_cancelled() {
             cleanup_partial_compress(output, format);
-            return Err(msg("操作已取消"));
+            return Err(err(i18n("error.cancelled")));
         }
     }
 
@@ -170,7 +200,7 @@ fn report(
     progress: &mut dyn ProgressReporter,
     current: usize,
     total: usize,
-    message: impl Into<String>,
+    message: crate::i18n_message::I18nMessage,
     is_indeterminate: bool,
 ) {
     progress.report(Progress::new(current, total, message, is_indeterminate));
@@ -199,35 +229,65 @@ fn cleanup_partial_compress(output: &Path, format: ArchiveFormat) {
     }
 }
 
+fn set_7z_content_methods(
+    writer: &mut SevenZWriter<File>,
+    strategy: &CompressionStrategy,
+    crypto: Option<&ArchiveCrypto>,
+) -> Result<()> {
+    let level = strategy.compression_level.clamp(0, 9) as u32;
+    let lzma: sevenz_rust::SevenZMethodConfiguration =
+        sevenz_rust::lzma::LZMA2Options::with_preset(level).into();
+    if let Some(c) = crypto.filter(|c| c.is_enabled()) {
+        let pwd = c
+            .effective_password_str()?
+            .ok_or_else(|| err(i18n("error.password_required")))?;
+        writer.set_content_methods(vec![
+            sevenz_rust::AesEncoderOptions::new(sevenz_rust::Password::from(
+                pwd.as_str(),
+            ))
+            .into(),
+            lzma,
+        ]);
+    } else {
+        writer.set_content_methods(vec![lzma]);
+    }
+    Ok(())
+}
+
 fn compress_7z_single(
     progress: &mut dyn ProgressReporter,
     source: &Path,
     output: &Path,
     strategy: &CompressionStrategy,
     cancel: Option<&CancelToken>,
+    crypto: Option<&ArchiveCrypto>,
 ) -> Result<()> {
     check_control(cancel, true)?;
     report(
         progress,
         0,
-        1,
-        format!(
-            "正在准备 7z 压缩 (LZMA2 level {}): {}",
-            strategy.compression_level,
-            source.display()
+        100,
+        i18n2(
+            "progress.preparing_7z_compress",
+            strategy.compression_level.to_string(),
+            source.display().to_string(),
         ),
-        true,
+        false,
     );
-    let mut writer = SevenZWriter::create(output).map_err(|e| msg(format!("创建 7z 失败: {}", e)))?;
-    let level = strategy.compression_level.clamp(0, 9) as u32;
-    writer.set_content_methods(vec![
-        sevenz_rust::lzma::LZMA2Options::with_preset(level).into(),
-    ]);
+    let mut writer = SevenZWriter::create(output).map_err(|e| err(i18n1("error.seven_z_create", e.to_string())))?;
+    set_7z_content_methods(&mut writer, strategy, crypto)?;
     writer
         .push_source_path(source, |_| true)
-        .map_err(|e| msg(format!("添加文件失败: {}", e)))?;
-    writer.finish().map_err(|e| msg(format!("压缩失败: {}", e)))?;
-    report(progress, 1, 1, "7z 压缩完成", false);
+        .map_err(|e| err(i18n1("error.seven_z_add_file", e.to_string())))?;
+    let encrypting = crypto.is_some_and(|c| c.is_enabled());
+    if encrypting {
+        report(progress, 50, 100, i18n("progress.encrypting_7z"), true);
+    } else {
+        report(progress, 80, 100, i18n("progress.finishing_write"), false);
+    }
+    check_control(cancel, false)?;
+    writer.finish().map_err(|e| err(i18n1("error.compress_failed", e.to_string())))?;
+    report(progress, 100, 100, i18n("progress.seven_z_complete"), false);
     Ok(())
 }
 
@@ -238,6 +298,7 @@ fn compress_7z_dir(
     pre_entries: Option<&[PathBuf]>,
     strategy: &CompressionStrategy,
     cancel: Option<&CancelToken>,
+    crypto: Option<&ArchiveCrypto>,
 ) -> Result<()> {
     let entries: Vec<PathBuf> = match pre_entries {
         Some(e) => e.to_vec(),
@@ -254,17 +315,14 @@ fn compress_7z_dir(
             progress,
             0,
             file_paths.len().max(1),
-            format!("警告: 跳过 {} 个非普通文件（符号链接等）", skipped),
+            i18n1("progress.skipped_symlinks", skipped.to_string()),
             false,
         );
     }
     let total = file_paths.len();
 
-    let mut writer = SevenZWriter::create(output).map_err(|e| msg(format!("创建 7z 失败: {}", e)))?;
-    let level = strategy.compression_level.clamp(0, 9) as u32;
-    writer.set_content_methods(vec![
-        sevenz_rust::lzma::LZMA2Options::with_preset(level).into(),
-    ]);
+    let mut writer = SevenZWriter::create(output).map_err(|e| err(i18n1("error.seven_z_create", e.to_string())))?;
+    set_7z_content_methods(&mut writer, strategy, crypto)?;
 
     for (i, path) in file_paths.iter().enumerate() {
         check_control(cancel, true)?;
@@ -276,15 +334,22 @@ fn compress_7z_dir(
             progress,
             i + 1,
             total,
-            format!("正在添加 (7z): {}", path_display),
+            i18n1("progress.adding_7z", path_display.to_string()),
             false,
         );
         writer
             .push_source_path(path, |_| true)
-            .map_err(|e| msg(format!("添加文件 {} 失败: {}", path.display(), e)))?;
+            .map_err(|e| err(i18n2("error.seven_z_add_path", path.display().to_string(), e.to_string())))?;
     }
-    writer.finish().map_err(|e| msg(e.to_string()))?;
-    report(progress, 100, 100, "完成", false);
+    let encrypting = crypto.is_some_and(|c| c.is_enabled());
+    if encrypting {
+        report(progress, 90, 100, i18n("progress.encrypting_7z"), true);
+    } else {
+        report(progress, 90, 100, i18n("progress.finishing_write"), false);
+    }
+    check_control(cancel, false)?;
+    writer.finish().map_err(|e| err(i18n1("error.compress_failed", e.to_string())))?;
+    report(progress, 100, 100, i18n("progress.done"), false);
     Ok(())
 }
 
@@ -295,6 +360,7 @@ fn compress_zip(
     pre_entries: Option<&[PathBuf]>,
     strategy: &CompressionStrategy,
     cancel: Option<&CancelToken>,
+    crypto: Option<&ArchiveCrypto>,
 ) -> Result<()> {
     let entries: Vec<PathBuf> = match pre_entries {
         Some(e) => e.to_vec(),
@@ -302,7 +368,7 @@ fn compress_zip(
     };
     let total = entries.len();
 
-    let file = File::create(output).map_err(|e| msg(format!("创建文件失败: {}", e)))?;
+    let file = File::create(output).map_err(|e| err(i18n1("error.file_create", e.to_string())))?;
     let writer = std::io::BufWriter::with_capacity(1024 * 1024, file);
     let mut zip = zip::ZipWriter::new(writer);
 
@@ -312,7 +378,13 @@ fn compress_zip(
         zip::CompressionMethod::Stored
     };
 
-    let options = zip::write::SimpleFileOptions::default()
+    let pwd_string = crypto
+        .filter(|c| c.is_enabled())
+        .map(|c| c.effective_password_str())
+        .transpose()?
+        .flatten();
+
+    let base_options = zip::write::SimpleFileOptions::default()
         .compression_method(method)
         .compression_level(Some(strategy.tier.zip_level() as i64))
         .unix_permissions(0o755);
@@ -327,35 +399,45 @@ fn compress_zip(
             progress,
             i + 1,
             total,
-            format!("正在添加 (ZIP): {}", name_str),
+            i18n1("progress.adding_zip", name_str.to_string()),
             false,
         );
 
         if path.is_file() {
+            let options = if let Some(ref p) = pwd_string {
+                base_options.with_aes_encryption(zip::AesMode::Aes256, p)
+            } else {
+                base_options
+            };
             zip.start_file(name_str, options)
-                .map_err(|e| msg(format!("ZIP 错误: {}", e)))?;
+                .map_err(|e| err(i18n1("error.zip", e.to_string())))?;
             let mut f = std::io::BufReader::with_capacity(
                 1024 * 1024,
-                File::open(path).map_err(|e| msg(format!("无法打开文件: {}", e)))?,
+                File::open(path).map_err(|e| err(i18n1("error.file_open", e.to_string())))?,
             );
             std::io::copy(&mut f, &mut zip)
-                .map_err(|e| msg(format!("拷贝数据失败: {}", e)))?;
+                .map_err(|e| err(i18n1("error.copy_data", e.to_string())))?;
         } else if !name.as_os_str().is_empty() {
+            let options = if let Some(ref p) = pwd_string {
+                base_options.with_aes_encryption(zip::AesMode::Aes256, p)
+            } else {
+                base_options
+            };
             zip.add_directory(name_str, options)
-                .map_err(|e| msg(format!("ZIP 错误: {}", e)))?;
+                .map_err(|e| err(i18n1("error.zip", e.to_string())))?;
         }
     }
-    zip.finish().map_err(|e| msg(format!("ZIP 完成失败: {}", e)))?;
+    zip.finish().map_err(|e| err(i18n1("error.zip_finish", e.to_string())))?;
     Ok(())
 }
 
 fn append_tar_source(tar: &mut tar::Builder<impl std::io::Write>, top: &str, source: &Path) -> Result<()> {
     if source.is_file() {
         tar.append_path_with_name(source, top)
-            .map_err(|e| msg(format!("TAR 添加文件失败: {}", e)))?;
+            .map_err(|e| err(i18n1("error.tar_add_file", e.to_string())))?;
     } else {
         tar.append_dir_all(top, source)
-            .map_err(|e| msg(format!("TAR 添加目录失败: {}", e)))?;
+            .map_err(|e| err(i18n1("error.tar_add_dir", e.to_string())))?;
     }
     Ok(())
 }
@@ -369,18 +451,18 @@ fn compress_tar(
     cancel: Option<&CancelToken>,
 ) -> Result<()> {
     check_control(cancel, true)?;
-    report(progress, 0, 100, "正在启动 TAR 压缩...", false);
-    let file = File::create(output).map_err(|e| msg(format!("创建文件失败: {}", e)))?;
+    report(progress, 0, 100, i18n("progress.starting_tar"), false);
+    let file = File::create(output).map_err(|e| err(i18n1("error.file_create", e.to_string())))?;
     let writer = std::io::BufWriter::with_capacity(1024 * 1024, file);
 
     let top = source
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or_else(|| msg(format!("无法获取源路径名: {}", source.display())))?;
+        .ok_or_else(|| err(i18n1("error.source_name", source.display().to_string())))?;
 
     match filter {
         Some("gz") => {
-            report(progress, 10, 100, "正在进行 GZIP 编码...", false);
+            report(progress, 10, 100, i18n("progress.gzip_encoding"), false);
             let level = match strategy.compression_level {
                 0 => Compression::none(),
                 1..=3 => Compression::fast(),
@@ -390,25 +472,25 @@ fn compress_tar(
             let enc = GzEncoder::new(writer, level);
             let mut tar = tar::Builder::new(enc);
             append_tar_source(&mut tar, top, source)?;
-            report(progress, 90, 100, "正在完成写入...", false);
-            tar.finish().map_err(|e| msg(format!("TAR.GZ 完成失败: {}", e)))?;
+            report(progress, 90, 100, i18n("progress.finishing_write"), false);
+            tar.finish().map_err(|e| err(i18n1("error.tar_gz_finish", e.to_string())))?;
         }
         Some("xz") => {
-            report(progress, 10, 100, "正在进行 XZ 编码...", false);
+            report(progress, 10, 100, i18n("progress.xz_encoding"), false);
             let level = strategy.compression_level.clamp(0, 9) as u32;
             let enc = XzEncoder::new(writer, level);
             let mut tar = tar::Builder::new(enc);
             append_tar_source(&mut tar, top, source)?;
-            report(progress, 90, 100, "正在完成写入...", false);
-            tar.finish().map_err(|e| msg(format!("TAR.XZ 完成失败: {}", e)))?;
+            report(progress, 90, 100, i18n("progress.finishing_write"), false);
+            tar.finish().map_err(|e| err(i18n1("error.tar_xz_finish", e.to_string())))?;
         }
         _ => {
             let mut tar = tar::Builder::new(writer);
             append_tar_source(&mut tar, top, source)?;
-            tar.finish().map_err(|e| msg(format!("TAR 完成失败: {}", e)))?;
+            tar.finish().map_err(|e| err(i18n1("error.tar_finish", e.to_string())))?;
         }
     }
-    report(progress, 100, 100, "压缩完成", false);
+    report(progress, 100, 100, i18n("progress.compress_complete"), false);
     Ok(())
 }
 
@@ -492,7 +574,7 @@ fn compress_zstd_directory(
         progress,
         5,
         100,
-        format!("正在启动目录 ZSTD (level {}, {} 线程)...", level, strategy.threads),
+        i18n2("progress.starting_dir_zstd", level.to_string(), strategy.threads.to_string()),
         false,
     );
 
@@ -512,7 +594,7 @@ fn compress_zstd_directory(
             progress,
             50,
             100,
-            format!("正在多线程 ZSTD 压缩 ({} 线程)...", strategy.threads),
+            i18n1("progress.multithread_zstd", strategy.threads.to_string()),
             false,
         );
         zstd_compress_file(
@@ -529,7 +611,7 @@ fn compress_zstd_directory(
 
     let _ = std::fs::remove_file(&temp_tar);
     compress_result?;
-    report(progress, 100, 100, "压缩完成", false);
+    report(progress, 100, 100, i18n("progress.compress_complete"), false);
     Ok(())
 }
 
@@ -545,15 +627,15 @@ fn build_tar_from_source(
     let top = source
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or_else(|| msg(format!("无法获取源路径名: {}", source.display())))?;
+        .ok_or_else(|| err(i18n1("error.source_name", source.display().to_string())))?;
 
     if source.is_file() {
-        let file = File::create(tar_path).map_err(|e| msg(format!("创建临时 TAR 失败: {}", e)))?;
+        let file = File::create(tar_path).map_err(|e| err(i18n1("error.tar_create", e.to_string())))?;
         let writer = std::io::BufWriter::with_capacity(1024 * 1024, file);
         let mut tar = tar::Builder::new(writer);
         tar.append_path_with_name(source, top)
-            .map_err(|e| msg(format!("TAR 添加文件失败: {}", e)))?;
-        tar.finish().map_err(|e| msg(format!("TAR 完成失败: {}", e)))?;
+            .map_err(|e| err(i18n1("error.tar_add_file", e.to_string())))?;
+        tar.finish().map_err(|e| err(i18n1("error.tar_finish", e.to_string())))?;
         return Ok(());
     }
 
@@ -568,7 +650,7 @@ fn build_tar_from_source(
         .collect();
     let total = file_paths.len().max(1);
 
-    let file = File::create(tar_path).map_err(|e| msg(format!("创建临时 TAR 失败: {}", e)))?;
+    let file = File::create(tar_path).map_err(|e| err(i18n1("error.tar_create", e.to_string())))?;
     let writer = std::io::BufWriter::with_capacity(1024 * 1024, file);
     let mut tar = tar::Builder::new(writer);
 
@@ -581,18 +663,18 @@ fn build_tar_from_source(
             .replace('\\', "/");
         let name = format!("{top}/{rel}");
         tar.append_path_with_name(path, &name)
-            .map_err(|e| msg(format!("TAR 添加 {} 失败: {}", path.display(), e)))?;
+            .map_err(|e| err(i18n2("error.tar_add_path", path.display().to_string(), e.to_string())))?;
         let pct = pct_start + (i + 1) * (pct_end - pct_start) / total;
         report(
             progress,
             pct,
             100,
-            format!("正在打包 TAR: {}", rel),
+            i18n1("progress.packaging_tar", rel.to_string()),
             false,
         );
     }
 
-    tar.finish().map_err(|e| msg(format!("TAR 完成失败: {}", e)))?;
+    tar.finish().map_err(|e| err(i18n1("error.tar_finish", e.to_string())))?;
     Ok(())
 }
 
@@ -609,15 +691,15 @@ fn zstd_compress_file(
     let level = strategy.zstd_level;
 
     if let Some(slot) = hash_out {
-        let out_file = File::create(output).map_err(|e| msg(format!("创建文件失败: {}", e)))?;
+        let out_file = File::create(output).map_err(|e| err(i18n1("error.file_create", e.to_string())))?;
         let hashed = HashingWriter::new(out_file);
         let buf = std::io::BufWriter::with_capacity(1024 * 1024, hashed);
         let mut encoder = zstd::stream::write::Encoder::new(buf, level)
-            .map_err(|e| msg(format!("ZSTD 编码器创建失败: {}", e)))?;
+            .map_err(|e| err(i18n1("error.zstd_encoder", e.to_string())))?;
         if strategy.threads > 1 {
             encoder
                 .multithread(strategy.threads as u32)
-                .map_err(|e| msg(format!("ZSTD 多线程配置失败: {}", e)))?;
+                .map_err(|e| err(i18n1("error.zstd_mt", e.to_string())))?;
         }
         zstd_copy_input(
             progress,
@@ -629,24 +711,24 @@ fn zstd_compress_file(
         )?;
         let buf = encoder
             .finish()
-            .map_err(|e| msg(format!("ZSTD 结束失败: {}", e)))?;
+            .map_err(|e| err(i18n1("error.zstd_finish", e.to_string())))?;
         let hashed = buf
             .into_inner()
-            .map_err(|e| msg(format!("ZSTD 结束失败: {}", e)))?;
+            .map_err(|e| err(i18n1("error.zstd_finish", e.to_string())))?;
         let (_file, hash) = hashed.finish();
         *slot = Some(hash);
         return Ok(());
     }
 
-    let out_file = File::create(output).map_err(|e| msg(format!("创建文件失败: {}", e)))?;
+    let out_file = File::create(output).map_err(|e| err(i18n1("error.file_create", e.to_string())))?;
     let buf = std::io::BufWriter::with_capacity(1024 * 1024, out_file);
     let mut encoder = zstd::stream::write::Encoder::new(buf, level)
-        .map_err(|e| msg(format!("ZSTD 编码器创建失败: {}", e)))?;
+        .map_err(|e| err(i18n1("error.zstd_encoder", e.to_string())))?;
 
     if strategy.threads > 1 {
         encoder
             .multithread(strategy.threads as u32)
-            .map_err(|e| msg(format!("ZSTD 多线程配置失败: {}", e)))?;
+            .map_err(|e| err(i18n1("error.zstd_mt", e.to_string())))?;
     }
 
     zstd_copy_input(
@@ -659,7 +741,7 @@ fn zstd_compress_file(
     )?;
     encoder
         .finish()
-        .map_err(|e| msg(format!("ZSTD 结束失败: {}", e)))?;
+        .map_err(|e| err(i18n1("error.zstd_finish", e.to_string())))?;
     Ok(())
 }
 
@@ -674,7 +756,7 @@ fn zstd_copy_input<W: Write>(
     let total_size = std::fs::metadata(input).map(|m| m.len()).unwrap_or(0);
     let mut input_file = BufReader::with_capacity(
         1024 * 1024,
-        File::open(input).map_err(|e| msg(format!("无法打开文件: {}", e)))?,
+        File::open(input).map_err(|e| err(i18n1("error.file_open", e.to_string())))?,
     );
     let mut read_buf = [0u8; 1024 * 1024];
     let mut written = 0u64;
@@ -683,17 +765,17 @@ fn zstd_copy_input<W: Write>(
         check_control(cancel, false)?;
         let n = input_file
             .read(&mut read_buf)
-            .map_err(|e| msg(format!("读取失败: {}", e)))?;
+            .map_err(|e| err(i18n1("error.read", e.to_string())))?;
         if n == 0 {
             break;
         }
         encoder
             .write_all(&read_buf[..n])
-            .map_err(|e| msg(format!("ZSTD 写入失败: {}", e)))?;
+            .map_err(|e| err(i18n1("error.zstd_write", e.to_string())))?;
         written += n as u64;
         if total_size > 0 {
             let pct = pct_start + (written as usize * (pct_end - pct_start) / total_size as usize);
-            report(progress, pct.min(pct_end), 100, "正在 ZSTD 编码...", false);
+            report(progress, pct.min(pct_end), 100, i18n("progress.zstd_encoding"), false);
         }
     }
     Ok(())

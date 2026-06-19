@@ -1,8 +1,10 @@
+use crate::i18n_message::I18nMessage;
+
 #[derive(Debug, Clone)]
 pub struct Progress {
     pub current: usize,
     pub total: usize,
-    pub message: String,
+    pub message: I18nMessage,
     pub percentage: f32,
     pub is_indeterminate: bool,
 }
@@ -11,7 +13,7 @@ impl Progress {
     pub fn new(
         current: usize,
         total: usize,
-        message: impl Into<String>,
+        message: I18nMessage,
         is_indeterminate: bool,
     ) -> Self {
         let percentage = if total > 0 {
@@ -22,7 +24,7 @@ impl Progress {
         Self {
             current,
             total,
-            message: message.into(),
+            message,
             percentage,
             is_indeterminate,
         }

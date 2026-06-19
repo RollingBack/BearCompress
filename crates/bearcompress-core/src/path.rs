@@ -1,4 +1,5 @@
-use crate::error::{msg, Result};
+use crate::error::{err, Result};
+use crate::i18n_message::{i18n, i18n1};
 use crate::format::ArchiveFormat;
 use std::path::{Component, Path, PathBuf};
 
@@ -19,7 +20,7 @@ pub fn resolve_output_path(
     let input_name = input
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or_else(|| msg("无法获取文件名"))?;
+        .ok_or_else(|| err(i18n("error.filename_unavailable")))?;
 
     let input_parent = input.parent().unwrap_or_else(|| Path::new("."));
 
@@ -76,7 +77,10 @@ pub fn next_unique_path(candidate: &Path) -> PathBuf {
 /// 将相对路径安全地拼接到 base 下，拒绝 `..` 与绝对路径。
 pub fn resolve_safe_child_path(base: &Path, relative: &Path) -> Result<PathBuf> {
     if relative.is_absolute() {
-        return Err(msg(format!("绝对路径不允许: {}", relative.display())));
+        return Err(err(i18n1(
+            "error.absolute_path",
+            relative.display().to_string(),
+        )));
     }
 
     let mut resolved = base.to_path_buf();
@@ -85,10 +89,16 @@ pub fn resolve_safe_child_path(base: &Path, relative: &Path) -> Result<PathBuf> 
             Component::Normal(part) => resolved.push(part),
             Component::CurDir => {}
             Component::ParentDir => {
-                return Err(msg(format!("路径穿越不允许: {}", relative.display())));
+                return Err(err(i18n1(
+                    "error.path_traversal",
+                    relative.display().to_string(),
+                )));
             }
             Component::RootDir | Component::Prefix(_) => {
-                return Err(msg(format!("绝对路径组件不允许: {}", relative.display())));
+                return Err(err(i18n1(
+                    "error.absolute_component",
+                    relative.display().to_string(),
+                )));
             }
         }
     }
@@ -144,12 +154,15 @@ fn is_unreliable_temp_base(path: &Path) -> bool {
 }
 
 fn try_create_writable_dir(path: &Path) -> Result<()> {
-    std::fs::create_dir_all(path).map_err(|e| msg(format!("{}", e)))?;
+    std::fs::create_dir_all(path).map_err(|e| err(i18n1("error.io", e.to_string())))?;
     if !path.is_dir() {
-        return Err(msg(format!("临时目录不可用: {}", path.display())));
+        return Err(err(i18n1(
+            "error.temp_dir_unavailable",
+            path.display().to_string(),
+        )));
     }
     let probe = path.join(".write_probe");
-    std::fs::write(&probe, b"").map_err(|e| msg(format!("{}", e)))?;
+    std::fs::write(&probe, b"").map_err(|e| err(i18n1("error.io", e.to_string())))?;
     let _ = std::fs::remove_file(probe);
     Ok(())
 }
@@ -160,8 +173,8 @@ fn push_unique_candidate(candidates: &mut Vec<PathBuf>, path: PathBuf) {
     }
 }
 
-/// 7z 解压用的临时目录：优先与输出同盘，避免跨盘 `rename` 失败。
-pub fn sevenz_extract_temp_dir(prefer_near: &Path) -> Result<PathBuf> {
+/// Candidate base directories for 7z temp extraction (no directories created).
+pub fn sevenz_extract_volume_candidates(prefer_near: &Path) -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
 
     if let Some(parent) = prefer_near.parent() {
@@ -179,22 +192,29 @@ pub fn sevenz_extract_temp_dir(prefer_near: &Path) -> Result<PathBuf> {
         push_unique_candidate(&mut candidates, PathBuf::from(local).join("Temp"));
     }
 
+    if candidates.is_empty() {
+        candidates.push(Path::new(".").to_path_buf());
+    }
+
+    candidates
+}
+
+/// 7z 解压用的临时目录：优先与输出同盘，避免跨盘 `rename` 失败。
+pub fn sevenz_extract_temp_dir(prefer_near: &Path) -> Result<PathBuf> {
     let id = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let dir_name = format!("bc7z_{id}");
 
-    for base in candidates {
+    for base in sevenz_extract_volume_candidates(prefer_near) {
         let temp_dir = base.join(&dir_name);
         if try_create_writable_dir(&temp_dir).is_ok() {
             return Ok(temp_dir);
         }
     }
 
-    Err(msg(
-        "无法创建 7z 解压临时目录，请检查 TEMP 环境变量或磁盘写入权限",
-    ))
+    Err(err(i18n("error.seven_z_temp_create")))
 }
 
 /// 判断 child 是否在 base 目录树内（优先 canonicalize，否则组件前缀比较）。

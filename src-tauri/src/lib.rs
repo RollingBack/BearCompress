@@ -251,6 +251,7 @@ async fn compress_files(
         entry_paths,
         cancel: Some(cancel.clone()),
         compute_output_sha256: false,
+        crypto: None,
     };
 
     let window_for_task = window.clone();
@@ -317,6 +318,7 @@ async fn decompress_files(
         output: output_path.clone(),
         strategy,
         cancel: Some(cancel.clone()),
+        crypto: None,
     };
 
     let window_for_task = window.clone();

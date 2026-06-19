@@ -1,7 +1,8 @@
 //! 增量备份语义：快照 ID、校验和、保留策略
 
 use crate::compress::{compress, CompressRequest, CompressResult};
-use crate::error::{msg, Result};
+use crate::error::{err, Result};
+use crate::i18n_message::{i18n, i18n1};
 use crate::format::ArchiveFormat;
 use crate::progress::ProgressReporter;
 use crate::strategy::TierPreference;
@@ -63,16 +64,16 @@ impl BackupManifest {
                 snapshots: Vec::new(),
             });
         }
-        let data = fs::read_to_string(&path).map_err(|e| msg(format!("读取清单失败: {}", e)))?;
-        serde_json::from_str(&data).map_err(|e| msg(format!("清单解析失败: {}", e)))
+        let data = fs::read_to_string(&path).map_err(|e| err(i18n1("error.manifest_read", e.to_string())))?;
+        serde_json::from_str(&data).map_err(|e| err(i18n1("error.manifest_parse", e.to_string())))
     }
 
     pub fn save(&self, repo: &Path) -> Result<()> {
-        fs::create_dir_all(repo).map_err(|e| msg(format!("创建仓库目录失败: {}", e)))?;
+        fs::create_dir_all(repo).map_err(|e| err(i18n1("error.repo_dir_create", e.to_string())))?;
         let path = repo.join(MANIFEST_FILE);
         let data = serde_json::to_string_pretty(self)
-            .map_err(|e| msg(format!("清单序列化失败: {}", e)))?;
-        fs::write(&path, data).map_err(|e| msg(format!("写入清单失败: {}", e)))
+            .map_err(|e| err(i18n1("error.manifest_serialize", e.to_string())))?;
+        fs::write(&path, data).map_err(|e| err(i18n1("error.manifest_write", e.to_string())))
     }
 }
 
@@ -86,13 +87,13 @@ pub enum RetentionPolicy {
 
 /// 计算文件 SHA-256 十六进制摘要
 pub fn sha256_file(path: &Path) -> Result<String> {
-    let mut file = File::open(path).map_err(|e| msg(format!("无法打开文件: {}", e)))?;
+    let mut file = File::open(path).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 1024 * 1024];
     loop {
         let n = file
             .read(&mut buf)
-            .map_err(|e| msg(format!("读取文件失败: {}", e)))?;
+            .map_err(|e| err(i18n1("error.file_read", e.to_string())))?;
         if n == 0 {
             break;
         }
@@ -109,10 +110,13 @@ pub fn create_snapshot(
     progress: &mut dyn ProgressReporter,
 ) -> Result<SnapshotMeta> {
     if !source.exists() {
-        return Err(msg(format!("源路径不存在: {}", source.display())));
+        return Err(err(i18n1(
+            "error.source_not_found",
+            source.display().to_string(),
+        )));
     }
 
-    fs::create_dir_all(repo).map_err(|e| msg(format!("创建仓库失败: {}", e)))?;
+    fs::create_dir_all(repo).map_err(|e| err(i18n1("error.repo_create", e.to_string())))?;
 
     let analysis = analyze_path(source)?;
     let hw = get_hardware_info();
@@ -139,6 +143,7 @@ pub fn create_snapshot(
             entry_paths,
             cancel: None,
             compute_output_sha256: true,
+            crypto: None,
         },
         progress,
     )?;
@@ -168,7 +173,7 @@ fn snapshot_meta_from_result(
         sha256: result
             .sha256
             .clone()
-            .ok_or_else(|| msg("快照 SHA-256 未计算"))?,
+            .ok_or_else(|| err(i18n("error.snapshot_sha_missing")))?,
         file_count,
         original_size: result.original_size,
         compressed_size: result.compressed_size,

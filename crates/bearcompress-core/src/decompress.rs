@@ -1,8 +1,10 @@
+use crate::crypto::ArchiveCrypto;
 use crate::analysis::format_size;
 
 use crate::cancel::CancelToken;
 
-use crate::error::{msg, Result};
+use crate::error::{err, Result};
+use crate::i18n_message::{i18n, i18n1, i18n2};
 
 use crate::format::detect_archive_type;
 
@@ -47,6 +49,9 @@ pub struct DecompressRequest {
 
     pub cancel: Option<CancelToken>,
 
+    /// Password / key file for encrypted ZIP or 7Z archives.
+    pub crypto: Option<ArchiveCrypto>,
+
 }
 
 
@@ -69,24 +74,27 @@ pub struct DecompressResult {
 
 impl DecompressResult {
 
-    pub fn summary(&self) -> String {
-
-        format!(
-
-            "解压完成！\n解压位置: {}\n文件数量: {}\n总大小: {} ({:.2} MB)\n耗时: {:.2}秒",
-
-            self.output_path.display(),
-
-            self.file_count,
-
+    pub fn summary_message(&self) -> crate::i18n_message::I18nMessage {
+        crate::i18n_message::i18n5(
+            "result.decompress_summary",
+            self.output_path.display().to_string(),
+            self.file_count.to_string(),
             format_size(self.total_size),
-
-            self.total_size as f64 / (1024.0 * 1024.0),
-
-            self.duration_secs
-
+            format!("{:.2}", self.total_size as f64 / (1024.0 * 1024.0)),
+            format!("{:.2}", self.duration_secs),
         )
+    }
 
+    /// English CLI fallback (not localized).
+    pub fn summary(&self) -> String {
+        format!(
+            "Output: {}\nFiles: {}\nSize: {} ({:.2} MB)\nTime: {:.2}s",
+            self.output_path.display(),
+            self.file_count,
+            format_size(self.total_size),
+            self.total_size as f64 / (1024.0 * 1024.0),
+            self.duration_secs
+        )
     }
 
 }
@@ -149,13 +157,16 @@ pub fn decompress(
 
     if !source.exists() {
 
-        return Err(msg(format!("源文件不存在: {}", source.display())));
+        return Err(err(i18n1(
+            "error.source_not_found",
+            source.display().to_string(),
+        )));
 
     }
 
 
 
-    std::fs::create_dir_all(output).map_err(|e| msg(format!("无法创建输出目录: {}", e)))?;
+    std::fs::create_dir_all(output).map_err(|e| err(i18n1("error.output_dir_create", e.to_string())))?;
 
     let output_base = std::fs::canonicalize(output).unwrap_or_else(|_| output.clone());
 
@@ -165,7 +176,9 @@ pub fn decompress(
 
     let archive_type =
 
-        detect_archive_type(source).ok_or_else(|| msg("无法识别的压缩格式"))?;
+        detect_archive_type(source).ok_or_else(|| err(i18n("error.archive_format_unknown")))?;
+
+    crate::disk::check_decompress_disk_space(source, output, &archive_type)?;
 
 
 
@@ -175,9 +188,25 @@ pub fn decompress(
 
     let result = match archive_type.as_str() {
 
-        "7z" => decompress_7z(progress, source, output, &output_base, cancel, &mut stats),
+        "7z" => decompress_7z(
+            progress,
+            source,
+            output,
+            &output_base,
+            cancel,
+            &mut stats,
+            request.crypto.as_ref(),
+        ),
 
-        "zip" => decompress_zip(progress, source, output, &output_base, cancel, &mut stats),
+        "zip" => decompress_zip(
+            progress,
+            source,
+            output,
+            &output_base,
+            cancel,
+            &mut stats,
+            request.crypto.as_ref(),
+        ),
 
         "tar" | "tar.gz" | "tgz" | "tar.xz" | "txz" | "xz" | "tar.zst" | "tzst" => {
 
@@ -235,7 +264,7 @@ pub fn decompress(
 
         "zst" | "zstd" => decompress_zst(progress, source, output, cancel, &mut stats),
 
-        _ => Err(msg(format!("尚未实现对 {} 格式的支持", archive_type))),
+        _ => Err(err(i18n1("error.format_unsupported", archive_type.to_string()))),
 
     };
 
@@ -257,7 +286,7 @@ pub fn decompress(
 
             cleanup_partial_output(output, &archive_type);
 
-            return Err(msg("操作已取消"));
+            return Err(err(i18n("error.cancelled")));
 
         }
 
@@ -267,7 +296,7 @@ pub fn decompress(
 
     let duration = start_time.elapsed();
 
-    report(progress, 100, 100, "完成", false);
+    report(progress, 100, 100, i18n("progress.done"), false);
 
 
 
@@ -308,7 +337,7 @@ fn report(
 
     total: usize,
 
-    message: impl Into<String>,
+    message: crate::i18n_message::I18nMessage,
 
     is_indeterminate: bool,
 
@@ -374,6 +403,22 @@ fn cleanup_partial_output(output: &Path, archive_type: &str) {
 
 
 
+fn map_sevenz_error(e: sevenz_rust::Error) -> crate::error::ArchiveError {
+    match e {
+        sevenz_rust::Error::PasswordRequired => err(i18n("error.password_required")),
+        sevenz_rust::Error::MaybeBadPassword(_) => err(i18n("error.password_wrong")),
+        other => err(i18n1("error.seven_z_decompress", other.to_string())),
+    }
+}
+
+fn map_zip_error(e: zip::result::ZipError) -> crate::error::ArchiveError {
+    use zip::result::ZipError;
+    match e {
+        ZipError::InvalidPassword => err(i18n("error.password_wrong")),
+        other => err(i18n1("error.zip_read", other.to_string())),
+    }
+}
+
 fn decompress_7z(
 
     progress: &mut dyn ProgressReporter,
@@ -388,9 +433,11 @@ fn decompress_7z(
 
     stats: &mut DecompressStats,
 
+    crypto: Option<&ArchiveCrypto>,
+
 ) -> Result<()> {
 
-    report(progress, 10, 100, "正在准备 7z 解压...", true);
+    report(progress, 10, 100, i18n("progress.preparing_7z_decompress"), true);
 
     check_control(cancel, true)?;
 
@@ -416,13 +463,32 @@ fn decompress_7z(
 
     let extract_result = (|| {
 
-        sevenz_rust::decompress_file_with_extract_fn(source, &temp_dir, |entry, reader, _| {
+        let pwd = match crypto {
+            Some(c) => c.effective_password_str()?,
+            None => None,
+        };
 
-            extract_sevenz_entry(entry, reader, &temp_dir, fallback_name.as_deref())
-
-        })
-
-        .map_err(|e| msg(format!("7z 解压失败: {}", e)))?;
+        if let Some(ref password) = pwd {
+            let file = File::open(source).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
+            let _len = file
+                .metadata()
+                .map_err(|e| err(i18n1("error.metadata_read", e.to_string())))?
+                .len();
+            sevenz_rust::decompress_with_extract_fn_and_password(
+                file,
+                &temp_dir,
+                sevenz_rust::Password::from(password.as_str()),
+                |entry, reader, _| {
+                    extract_sevenz_entry(entry, reader, &temp_dir, fallback_name.as_deref())
+                },
+            )
+            .map_err(map_sevenz_error)?;
+        } else {
+            sevenz_rust::decompress_file_with_extract_fn(source, &temp_dir, |entry, reader, _| {
+                extract_sevenz_entry(entry, reader, &temp_dir, fallback_name.as_deref())
+            })
+            .map_err(map_sevenz_error)?;
+        }
 
         let temp_canon = fs::canonicalize(&temp_dir).unwrap_or_else(|_| temp_dir.clone());
 
@@ -578,17 +644,17 @@ fn normalize_sevenz_entry_name(name: &str) -> PathBuf {
 
 fn move_dir_contents(from: &Path, to: &Path) -> Result<()> {
 
-    fs::create_dir_all(to).map_err(|e| msg(format!("无法创建输出目录: {}", e)))?;
+    fs::create_dir_all(to).map_err(|e| err(i18n1("error.output_dir_create", e.to_string())))?;
 
-    for entry in fs::read_dir(from).map_err(|e| msg(format!("读取临时目录失败: {}", e)))? {
+    for entry in fs::read_dir(from).map_err(|e| err(i18n1("error.temp_dir_list", e.to_string())))? {
 
-        let entry = entry.map_err(|e| msg(format!("读取条目失败: {}", e)))?;
+        let entry = entry.map_err(|e| err(i18n1("error.temp_dir_entry", e.to_string())))?;
 
         let dest = to.join(entry.file_name());
 
         move_path(&entry.path(), &dest)
 
-            .map_err(|e| msg(format!("移动文件失败: {}", e)))?;
+            .map_err(|e| err(i18n1("error.move_failed", e.to_string())))?;
 
     }
 
@@ -719,15 +785,7 @@ fn validate_tree_and_accumulate_stats(
 
         if !is_path_within_base(entry_path, base) {
 
-            return Err(msg(format!(
-
-                "解压产物越界: {} (基准: {})",
-
-                entry_path.display(),
-
-                base.display()
-
-            )));
+            return Err(err(i18n2("error.path_out_of_bounds", entry_path.display().to_string(), base.display().to_string())));
 
         }
 
@@ -771,15 +829,7 @@ fn validate_tree_within_base(root: &Path, base: &Path) -> Result<()> {
 
         if !is_path_within_base(entry_path, base) {
 
-            return Err(msg(format!(
-
-                "解压产物越界: {} (基准: {})",
-
-                entry_path.display(),
-
-                base.display()
-
-            )));
+            return Err(err(i18n2("error.path_out_of_bounds", entry_path.display().to_string(), base.display().to_string())));
 
         }
 
@@ -805,17 +855,23 @@ fn decompress_zip(
 
     stats: &mut DecompressStats,
 
+    crypto: Option<&ArchiveCrypto>,
+
 ) -> Result<()> {
 
-    let file = File::open(source).map_err(|e| msg(format!("无法打开文件: {}", e)))?;
+    let file = File::open(source).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
 
     let reader = std::io::BufReader::with_capacity(1024 * 1024, file);
 
     let mut archive =
 
-        ZipArchive::new(reader).map_err(|e| msg(format!("无效的 ZIP 文件: {}", e)))?;
+        ZipArchive::new(reader).map_err(|e| err(i18n1("error.zip_invalid", e.to_string())))?;
 
     let total = archive.len();
+    let pwd = crypto
+        .map(|c| c.effective_password_bytes())
+        .transpose()?
+        .flatten();
 
     // Zip bomb protection: cap output at 100x source size (min 10 GB)
     let source_size = std::fs::metadata(source)
@@ -832,11 +888,16 @@ fn decompress_zip(
 
 
 
-        let mut file = archive
+        let mut file = match pwd.as_deref() {
+            Some(pw) => archive.by_index_decrypt(i, pw).map_err(map_zip_error)?,
+            None => archive
+                .by_index(i)
+                .map_err(|e| err(i18n1("error.zip_read", e.to_string())))?,
+        };
 
-            .by_index(i)
-
-            .map_err(|e| msg(format!("ZIP 读取错误: {}", e)))?;
+        if file.encrypted() && pwd.is_none() {
+            return Err(err(i18n("error.password_required")));
+        }
 
         let relative = match file.enclosed_name() {
 
@@ -852,15 +913,7 @@ fn decompress_zip(
 
         if !is_path_within_base(&outpath, output_base) {
 
-            return Err(msg(format!(
-
-                "拒绝越界路径: {} (基准: {})",
-
-                outpath.display(),
-
-                output_base.display()
-
-            )));
+            return Err(err(i18n2("error.path_rejected", outpath.display().to_string(), output_base.display().to_string())));
 
         }
 
@@ -910,7 +963,7 @@ fn decompress_zip(
 
             total,
 
-            format!("正在提取 (ZIP): {}", short_name),
+            i18n1("progress.extracting_zip", short_name.to_string()),
 
             false,
 
@@ -936,17 +989,17 @@ fn decompress_zip(
 
             let outfile =
 
-                File::create(&outpath).map_err(|e| msg(format!("无法创建文件: {}", e)))?;
+                File::create(&outpath).map_err(|e| err(i18n1("error.file_create", e.to_string())))?;
 
             let mut writer = std::io::BufWriter::with_capacity(512 * 1024, outfile);
 
             let copied = copy(&mut file, &mut writer)
 
-                .map_err(|e| msg(format!("写入文件失败: {}", e)))?;
+                .map_err(|e| err(i18n1("error.file_write", e.to_string())))?;
 
             total_written = total_written.saturating_add(copied as u128);
             if total_written > max_output {
-                return Err(msg(format!("压缩炸弹防护: 解压后大小超过 {} GB", max_output / (1024*1024*1024))));
+                return Err(err(i18n1("error.zip_bomb", (max_output / (1024*1024*1024)).to_string())));
             }
             stats.add_file(copied);
 
@@ -981,7 +1034,7 @@ fn decompress_tar(
 
 ) -> Result<()> {
 
-    let file = File::open(source).map_err(|e| msg(format!("无法打开文件: {}", e)))?;
+    let file = File::open(source).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
 
     let reader = std::io::BufReader::with_capacity(1024 * 1024, file);
 
@@ -1005,7 +1058,7 @@ fn decompress_tar(
 
             zstd::stream::read::Decoder::new(reader)
 
-                .map_err(|e| msg(format!("ZSTD 解码器创建失败: {}", e)))?,
+                .map_err(|e| err(i18n1("error.zstd_decoder", e.to_string())))?,
 
         )
 
@@ -1017,7 +1070,7 @@ fn decompress_tar(
 
 
 
-    report(progress, 5, 100, "正在解压 TAR...", false);
+    report(progress, 5, 100, i18n("progress.decompressing_tar"), false);
 
 
 
@@ -1025,11 +1078,11 @@ fn decompress_tar(
 
         .entries()
 
-        .map_err(|e| msg(format!("无法读取 TAR 索引: {}", e)))?
+        .map_err(|e| err(i18n1("error.tar_index", e.to_string())))?
 
         .collect::<std::result::Result<Vec<_>, _>>()
 
-        .map_err(|e| msg(format!("TAR 条目错误: {}", e)))?;
+        .map_err(|e| err(i18n1("error.tar_entry", e.to_string())))?;
 
 
 
@@ -1049,7 +1102,7 @@ fn decompress_tar(
 
             .path()
 
-            .map_err(|e| msg(format!("路径错误: {}", e)))?
+            .map_err(|e| err(i18n1("error.path_invalid", e.to_string())))?
 
             .to_path_buf();
 
@@ -1059,15 +1112,7 @@ fn decompress_tar(
 
         if !is_path_within_base(&outpath, output_base) {
 
-            return Err(msg(format!(
-
-                "拒绝越界路径: {} (基准: {})",
-
-                outpath.display(),
-
-                output_base.display()
-
-            )));
+            return Err(err(i18n2("error.path_rejected", outpath.display().to_string(), output_base.display().to_string())));
 
         }
 
@@ -1083,7 +1128,7 @@ fn decompress_tar(
 
         let pct = 5 + ((idx + 1) * 95 / total);
 
-        report(progress, pct, 100, format!("正在提取: {}", name), false);
+        report(progress, pct, 100, i18n1("progress.extracting", name.to_string()), false);
 
 
 
@@ -1093,7 +1138,7 @@ fn decompress_tar(
 
             .unpack(&outpath)
 
-            .map_err(|e| msg(format!("提取失败: {}", e)))?;
+            .map_err(|e| err(i18n1("error.extract_failed", e.to_string())))?;
 
 
 
@@ -1111,7 +1156,7 @@ fn decompress_tar(
 
     if entry_count == 0 {
 
-        report(progress, 100, 100, "TAR 为空，解压完成", false);
+        report(progress, 100, 100, i18n("progress.tar_empty_complete"), false);
 
     }
 
@@ -1141,7 +1186,7 @@ fn decompress_raw_gzip(
 
 
 
-    let file = File::open(source).map_err(|e| msg(format!("无法打开文件: {}", e)))?;
+    let file = File::open(source).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
 
     let reader = std::io::BufReader::with_capacity(1024 * 1024, file);
 
@@ -1163,7 +1208,7 @@ fn decompress_raw_gzip(
 
     let out_file = File::create(&out_file_path)
 
-        .map_err(|e| msg(format!("无法创建文件: {}", e)))?;
+        .map_err(|e| err(i18n1("error.file_create", e.to_string())))?;
 
     let mut writer = std::io::BufWriter::with_capacity(1024 * 1024, out_file);
 
@@ -1177,7 +1222,7 @@ fn decompress_raw_gzip(
 
         100,
 
-        format!("正在解压 GZIP: {}", out_name),
+        i18n1("progress.decompressing_gzip", out_name.to_string()),
 
         false,
 
@@ -1187,12 +1232,12 @@ fn decompress_raw_gzip(
         Ok(n) => n,
         Err(e) => {
             let _ = fs::remove_file(&out_file_path);
-            return Err(msg(format!("GZIP 解压失败: {}", e)));
+            return Err(err(i18n1("error.gzip_decompress", e.to_string())));
         }
     };
 
     stats.add_file(copied);
-    report(progress, 100, 100, "GZIP 解压完成", false);
+    report(progress, 100, 100, i18n("progress.gzip_complete"), false);
     Ok(())
 }
 
@@ -1214,13 +1259,13 @@ fn decompress_zst(
 
 
 
-    let file = File::open(source).map_err(|e| msg(format!("无法打开文件: {}", e)))?;
+    let file = File::open(source).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
 
     let reader = std::io::BufReader::with_capacity(1024 * 1024, file);
 
     let mut decoder = zstd::stream::read::Decoder::new(reader)
 
-        .map_err(|e| msg(format!("ZSTD 解码器创建失败: {}", e)))?;
+        .map_err(|e| err(i18n1("error.zstd_decoder", e.to_string())))?;
 
 
 
@@ -1238,7 +1283,7 @@ fn decompress_zst(
 
     let out_file = File::create(&out_file_path)
 
-        .map_err(|e| msg(format!("无法创建文件: {}", e)))?;
+        .map_err(|e| err(i18n1("error.file_create", e.to_string())))?;
 
     let mut writer = std::io::BufWriter::with_capacity(1024 * 1024, out_file);
 
@@ -1252,7 +1297,7 @@ fn decompress_zst(
 
         100,
 
-        format!("正在解压 ZSTD: {}", out_name),
+        i18n1("progress.decompressing_zstd", out_name.to_string()),
 
         false,
 
@@ -1266,7 +1311,7 @@ fn decompress_zst(
         Err(e) => {
             drop(writer);
             let _ = fs::remove_file(&out_file_path);
-            return Err(msg(format!("ZSTD 解压失败: {}", e)));
+            return Err(err(i18n1("error.zstd_decompress", e.to_string())));
         }
     };
 
@@ -1282,7 +1327,7 @@ fn decompress_zst(
 
         100,
 
-        format!("ZSTD 解压完成: {} ({} 字节)", out_name, copied),
+        i18n2("progress.zstd_complete", out_name.to_string(), copied.to_string()),
 
         false,
 
@@ -1379,6 +1424,8 @@ mod tests {
                 },
 
                 cancel: None,
+
+                crypto: None,
 
             },
 

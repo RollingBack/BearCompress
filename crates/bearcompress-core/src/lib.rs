@@ -21,7 +21,7 @@
 //! let output = resolve_output_path(source, None, true, Some(ArchiveFormat::Zstd)).unwrap();
 //!
 //! let mut progress = FnProgress::new(|p: Progress| {
-//!     println!("{}% {}", p.percentage, p.message);
+//!     println!("{}% {}", p.percentage, p.message.key);
 //! });
 //!
 //! let result = compress(
@@ -38,7 +38,7 @@
 //!     &mut progress,
 //! ).unwrap();
 //!
-//! println!("{}", result.summary());
+//! println!("{:?}", result.summary_message());
 //! ```
 
 pub mod analysis;
@@ -47,8 +47,11 @@ pub mod cancel;
 pub mod compress;
 pub mod decompress;
 pub mod error;
+pub mod crypto;
+pub mod disk;
 pub mod format;
 pub mod hardware;
+pub mod i18n_message;
 pub mod path;
 pub mod progress;
 pub mod strategy;
@@ -61,9 +64,11 @@ pub use backup::{
     RetentionPolicy, SnapshotId, SnapshotMeta,
 };
 pub use cancel::CancelToken;
+pub use crypto::{archive_supports_password, detect_archive_encryption, ArchiveCrypto};
 pub use compress::{compress, CompressRequest, CompressResult};
 pub use decompress::{decompress, DecompressRequest, DecompressResult};
-pub use error::{ArchiveError, Result};
+pub use error::{err, ArchiveError, Result};
+pub use i18n_message::{i18n, i18n1, i18n2, i18n3, i18n4, i18n5, i18n6, I18nMessage};
 pub use format::{detect_archive_type, ArchiveFormat};
 pub use hardware::{get_hardware_info, HardwareInfo};
 pub use path::{is_path_within_base, next_unique_path, normalize_path, resolve_output_path, resolve_safe_child_path, strip_archive_suffix};

@@ -1,4 +1,5 @@
-use crate::error::{msg, Result};
+use crate::error::{err, Result};
+use crate::i18n_message::i18n1;
 use rayon::prelude::*;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,10 +16,13 @@ pub struct FileAnalysis {
 
 pub fn analyze_path(path: &Path) -> Result<FileAnalysis> {
     if !path.exists() {
-        return Err(msg(format!("路径不存在: {}", path.display())));
+        return Err(err(i18n1(
+            "error.path_not_found",
+            path.display().to_string(),
+        )));
     }
 
-    let metadata = fs::metadata(path).map_err(|e| msg(format!("无法读取文件信息: {}", e)))?;
+    let metadata = fs::metadata(path).map_err(|e| err(i18n1("error.metadata_read", e.to_string())))?;
 
     if metadata.is_file() {
         Ok(FileAnalysis {
@@ -62,7 +66,10 @@ pub fn analyze_path(path: &Path) -> Result<FileAnalysis> {
             path: path.to_string_lossy().to_string(),
         })
     } else {
-        Err(msg(format!("不支持的文件类型: {}", path.display())))
+        Err(err(i18n1(
+            "error.unsupported_type",
+            path.display().to_string(),
+        )))
     }
 }
 

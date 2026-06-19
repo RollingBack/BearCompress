@@ -473,8 +473,7 @@ function stopHardwareMonitoring() {
 }
 
 function updateHardwareDisplay(data: any) {
-  const est = data.cores_estimated ? ` ${t("info.cores_estimated")}` : "";
-  const coresStr = `${data.cpu_cores}${est}`;
+  const coresStr = t("info.cpu_cores_logical", [String(data.cpu_cores)]);
   const usageStr = `${data.cpu_usage.toFixed(1)}%`;
   const memStr = `${data.available_memory_gb.toFixed(2)} GB`;
 

@@ -81,6 +81,7 @@ fn main() {
         entry_paths,
         cancel: None,
         compute_output_sha256: false,
+        crypto: None,
     };
 
     let mut progress = FnProgress::new(|p| {
