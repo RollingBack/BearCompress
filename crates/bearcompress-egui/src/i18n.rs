@@ -21,10 +21,11 @@ pub enum Language {
     Uz,
     Uk,
     De,
+    Mn,
 }
 
 impl Language {
-    pub const ALL: [Language; 16] = [
+    pub const ALL: [Language; 17] = [
         Language::Zh,
         Language::En,
         Language::Ja,
@@ -41,6 +42,7 @@ impl Language {
         Language::Uz,
         Language::Uk,
         Language::De,
+        Language::Mn,
     ];
 
     pub fn from_code(code: &str) -> Self {
@@ -69,6 +71,7 @@ impl Language {
             Self::Uz => "uz",
             Self::Uk => "uk",
             Self::De => "de",
+            Self::Mn => "mn",
         }
     }
 
@@ -91,6 +94,7 @@ impl Language {
             Self::Uz => "Oʻzbekcha",
             Self::Uk => "Українська",
             Self::De => "Deutsch",
+            Self::Mn => "Монгол",
         }
     }
 }
@@ -116,6 +120,7 @@ const LOCALE_FILES: &[(&str, &str)] = &[
     ("uz", include_str!("../locales/uz.json")),
     ("uk", include_str!("../locales/uk.json")),
     ("de", include_str!("../locales/de.json")),
+    ("mn", include_str!("../locales/mn.json")),
 ];
 
 fn locales() -> &'static LocaleStore {
@@ -146,10 +151,54 @@ fn lookup(lang: Language, key: &str) -> String {
 }
 
 fn interpolate(mut text: String, params: &[&str]) -> String {
-    for (i, param) in params.iter().enumerate() {
+    for (i, param) in params.iter().enumerate().rev() {
         text = text.replace(&format!("{{{}}}", i), param);
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interpolate_high_index_does_not_corrupt_lower_placeholder() {
+        let out = interpolate("item {10} then {1}".into(), &[
+            "0", "ONE", "2", "3", "4", "5", "6", "7", "8", "9", "TEN",
+        ]);
+        assert_eq!(out, "item TEN then ONE");
+    }
+
+    #[test]
+    fn mongolian_locale_loads() {
+        assert_eq!(
+            t(Language::Mn, "btn.compress", &[]),
+            "Ухаалаг шахах"
+        );
+    }
+
+    #[test]
+    fn all_locales_have_same_keys_as_english() {
+        let store = locales();
+        let en_keys: std::collections::HashSet<_> = store
+            .get("en")
+            .expect("en locale")
+            .keys()
+            .cloned()
+            .collect();
+        for lang in Language::ALL {
+            let code = lang.code();
+            let dict = store.get(code).unwrap_or_else(|| panic!("missing locale {code}"));
+            let keys: std::collections::HashSet<_> = dict.keys().cloned().collect();
+            assert_eq!(keys, en_keys, "locale {code} key set mismatch");
+        }
+    }
+
+    #[test]
+    fn from_code_parses_mongolian() {
+        assert_eq!(Language::from_code("mn"), Language::Mn);
+        assert_eq!(Language::from_code("MN"), Language::Mn);
+    }
 }
 
 pub fn format_label(lang: Language, format: ArchiveFormat) -> String {

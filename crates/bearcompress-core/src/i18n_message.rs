@@ -17,6 +17,13 @@ impl I18nMessage {
     pub fn with_params(key: &'static str, params: Vec<String>) -> Self {
         Self { key, params }
     }
+
+    pub fn is_password_error(&self) -> bool {
+        matches!(
+            self.key,
+            "error.password_required" | "error.password_wrong"
+        )
+    }
 }
 
 pub fn i18n(key: &'static str) -> I18nMessage {

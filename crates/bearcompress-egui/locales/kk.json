@@ -61,6 +61,9 @@
   "settings.save": "Сақтау және жабу",
   "settings.success": "Сәтті",
   "settings.unregister_success": "Тіркеу сәтті жойылды",
+  "settings.theme": "Тақырып",
+  "settings.theme_dark": "Қараңғы",
+  "settings.theme_light": "Жарық",
   "settings.menu_auto": "Авто (ақылды анықтау)",
   "strategy.compress": "Ұсыныс: {0} сығу, {1} ағын, zstd-{2}",
   "strategy.decompress": "Ұсыныс: ашу үшін {0} ағын",
@@ -169,6 +172,7 @@
   "error.password_required": "Құпия сөз немесе кілт файл қажет",
   "error.password_wrong": "Құпия сөз немесе кілт файлы қате",
   "error.encryption_format_unsupported": "Шифрлау тек ZIP және 7Z үшін қолдау көрсетіледі",
+  "error.thread_panic": "Ішкі қате — қолданбаны қайта іске қосыңыз",
   "error.key_file_read": "Кілт файлды оқу мүмкін емес: {0}",
   "crypto.enable": "Архивті шифрлау (ZIP / 7Z)",
   "crypto.password": "Құпия сөз",
@@ -180,6 +184,7 @@
   "crypto.hint_key_file": "Кілт файлы: сурет, дыбыс немесе кез келген файл. Шығару кезінде бірдей болуы керек.",
   "crypto.modal_title": "Тіркелгі деректерін енгізіңіз",
   "crypto.confirm": "OK",
+  "crypto.archive_password_hint": "Архив шифрланған болса, құпия сөзді енгізіңіз (7-Zip үйлесімді).",
   "info.encrypted": "Шифрланған",
   "format.seven_z": ".7z",
   "format.zip": ".zip",
@@ -188,5 +193,7 @@
   "format.tar": ".tar",
   "format.zstd": ".tar.zst / .zst (ZSTD, ұсынылады)",
   "format.zstd_short": ".tar.zst (ұсынылады)",
+  "progress.encrypting_7z": "AES шифрлау (кілт шығару біраз уақыт алуы мүмкін)...",
+  "error.disk_space_insufficient": "{2} дискінде орын жеткіліксіз: ~{0} қажет (ашылған ~{3}), тек {1} бос",
   "info.cpu_cores_logical": "{0} лог. ядро"
 }

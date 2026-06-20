@@ -304,42 +304,41 @@ fn compress_7z_dir(
         Some(e) => e.to_vec(),
         None => collect_entries(source),
     };
-    let file_paths: Vec<&Path> = entries
-        .iter()
-        .filter(|p| p.is_file())
-        .map(|p| p.as_path())
-        .collect();
-    let skipped = entries.len().saturating_sub(file_paths.len());
-    if skipped > 0 {
-        report(
-            progress,
-            0,
-            file_paths.len().max(1),
-            i18n1("progress.skipped_symlinks", skipped.to_string()),
-            false,
-        );
-    }
-    let total = file_paths.len();
 
-    let mut writer = SevenZWriter::create(output).map_err(|e| err(i18n1("error.seven_z_create", e.to_string())))?;
+    let total = entries.len().max(1);
+
+    let mut writer =
+        SevenZWriter::create(output).map_err(|e| err(i18n1("error.seven_z_create", e.to_string())))?;
     set_7z_content_methods(&mut writer, strategy, crypto)?;
 
-    for (i, path) in file_paths.iter().enumerate() {
+    for (i, path) in entries.iter().enumerate() {
         check_control(cancel, true)?;
-        let path_display = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("");
+        let rel = path
+            .strip_prefix(source)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let label = if path.is_dir() {
+            format!("{}/", rel)
+        } else {
+            rel.to_string()
+        };
         report(
             progress,
             i + 1,
             total,
-            i18n1("progress.adding_7z", path_display.to_string()),
+            i18n1("progress.adding_7z", label),
             false,
         );
         writer
             .push_source_path(path, |_| true)
-            .map_err(|e| err(i18n2("error.seven_z_add_path", path.display().to_string(), e.to_string())))?;
+            .map_err(|e| {
+                err(i18n2(
+                    "error.seven_z_add_path",
+                    path.display().to_string(),
+                    e.to_string(),
+                ))
+            })?;
     }
     let encrypting = crypto.is_some_and(|c| c.is_enabled());
     if encrypting {
@@ -393,7 +392,12 @@ fn compress_zip(
 
     for (i, path) in entries.iter().enumerate() {
         check_control(cancel, true)?;
-        let name = path.strip_prefix(prefix).unwrap_or(path);
+        let name = path.strip_prefix(prefix).map_err(|_| {
+            err(i18n1(
+                "error.io",
+                format!("无法确定相对路径: {}", path.display()),
+            ))
+        })?;
         let name_str = name.to_str().unwrap_or("").replace('\\', "/");
         report(
             progress,
@@ -658,7 +662,12 @@ fn build_tar_from_source(
         check_control(cancel, true)?;
         let rel = path
             .strip_prefix(source)
-            .unwrap_or(path)
+            .map_err(|_| {
+                err(i18n1(
+                    "error.io",
+                    format!("无法确定相对路径: {}", path.display()),
+                ))
+            })?
             .to_string_lossy()
             .replace('\\', "/");
         let name = format!("{top}/{rel}");

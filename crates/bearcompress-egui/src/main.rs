@@ -24,6 +24,8 @@ use bearcompress_core::{
     DecompressRequest, FileAnalysis, FnProgress, HardwareInfo, I18nMessage, Progress,
     StrategyReport, TierPreference,
 };
+use glass::{Theme, ThemeColors};
+
 use eframe::egui::{
     self, Color32, CornerRadius, FontDefinitions, FontFamily, Frame, Stroke, Vec2,
 };
@@ -32,14 +34,7 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::Instant;
 
-// ── Neon bear theme (text / status colors; glass surfaces in glass.rs) ──
-const PURPLE: Color32 = glass::PURPLE;
-const CYAN: Color32 = glass::CYAN;
-const PINK: Color32 = Color32::from_rgb(236, 72, 153);
-const GREEN: Color32 = Color32::from_rgb(34, 197, 94);
-const TEXT_PRIMARY: Color32 = Color32::from_rgb(248, 250, 252);
-const TEXT_DIM: Color32 = Color32::from_rgb(148, 163, 184);
-
+// Theme-derived colors are accessed via `self.tc()` — no module-level constants needed.
 fn fill_available_width(ui: &mut egui::Ui) {
     ui.set_width(ui.available_width());
 }
@@ -84,7 +79,7 @@ fn main() -> Result<(), eframe::Error> {
         },
         Box::new(move |cc| {
             configure_fonts(&cc.egui_ctx);
-            setup_theme(&cc.egui_ctx);
+            setup_theme(&cc.egui_ctx, Theme::from_str(&app_config.theme));
             Ok(Box::new(BearCompressApp::new(
                 app_config,
                 path_rx,
@@ -95,25 +90,81 @@ fn main() -> Result<(), eframe::Error> {
     )
 }
 
-fn setup_theme(ctx: &egui::Context) {
+fn setup_theme(ctx: &egui::Context, theme: Theme) {
+    let tc = glass::theme_colors(theme);
     let mut style = (*ctx.global_style()).clone();
     style.spacing.item_spacing = Vec2::new(8.0, 8.0);
     style.spacing.button_padding = Vec2::new(14.0, 8.0);
-    style.visuals.override_text_color = Some(TEXT_PRIMARY);
-    style.visuals.panel_fill = glass::DARK_BG;
-    style.visuals.window_fill = glass::SURFACE;
-    style.visuals.extreme_bg_color = glass::SURFACE;
+    // Start from egui's light/dark base so `dark_mode`, text options, and shadows stay in sync.
+    style.visuals = match theme {
+        Theme::Dark => egui::Visuals::dark(),
+        Theme::Light => egui::Visuals::light(),
+    };
+    // Background fills
+    style.visuals.panel_fill = tc.bg;
+    style.visuals.window_fill = tc.surface_card;
+    style.visuals.extreme_bg_color = tc.surface_card;
     style.visuals.window_corner_radius = CornerRadius::same(16);
-    style.visuals.window_stroke = Stroke::new(1.0, glass::BORDER);
-    style.visuals.widgets.noninteractive.bg_fill = glass::SURFACE;
-    style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, glass::BORDER);
-    style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(51, 65, 85);
-    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, glass::BORDER);
-    style.visuals.widgets.inactive.corner_radius = CornerRadius::same(8);
-    style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(71, 85, 105);
-    style.visuals.widgets.active.bg_fill = PURPLE;
-    style.visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(168, 85, 247, 80);
-    style.visuals.selection.stroke = Stroke::new(1.0, PURPLE);
+    style.visuals.window_stroke = Stroke::new(1.0, tc.border);
+    let apply_widget = |w: &mut egui::style::WidgetVisuals,
+                            fill: Color32,
+                            fg: Color32,
+                            border: Color32,
+                            radius: u8| {
+        // Buttons and ComboBoxes paint `weak_bg_fill`, not `bg_fill`.
+        w.weak_bg_fill = fill;
+        w.bg_fill = fill;
+        w.bg_stroke = Stroke::new(1.0, border);
+        w.fg_stroke = Stroke::new(1.0, fg);
+        w.corner_radius = CornerRadius::same(radius);
+    };
+    // Non-interactive (labels, separators, frames)
+    apply_widget(
+        &mut style.visuals.widgets.noninteractive,
+        tc.surface_card,
+        tc.text_secondary,
+        tc.border_soft,
+        8,
+    );
+    // Inactive widgets (idle buttons, inputs, combo boxes)
+    apply_widget(
+        &mut style.visuals.widgets.inactive,
+        tc.widget_inactive,
+        tc.text_primary,
+        tc.border_soft,
+        8,
+    );
+    // Hovered widgets
+    apply_widget(
+        &mut style.visuals.widgets.hovered,
+        tc.widget_hovered,
+        tc.text_primary,
+        tc.border,
+        8,
+    );
+    // Active / pressed buttons — white text on the purple accent
+    apply_widget(
+        &mut style.visuals.widgets.active,
+        tc.purple,
+        Color32::WHITE,
+        tc.purple,
+        8,
+    );
+    // Open (combo box popup trigger, etc.)
+    apply_widget(
+        &mut style.visuals.widgets.open,
+        tc.widget_hovered,
+        tc.text_primary,
+        tc.border,
+        8,
+    );
+    // Selection
+    style.visuals.selection.bg_fill = tc.selection_bg;
+    style.visuals.selection.stroke = Stroke::new(1.0, tc.purple);
+    // Hyperlinks & faint text follow the theme
+    style.visuals.hyperlink_color = tc.purple;
+    style.visuals.faint_bg_color = tc.surface_card;
+    style.visuals.code_bg_color = tc.surface_panel;
     ctx.set_global_style(style);
 }
 
@@ -206,6 +257,8 @@ struct BearCompressApp {
     tray: Option<tray::TrayHandle>,
 
     language: Language,
+    theme: Theme,
+    colors: ThemeColors,
     error: Option<String>,
     result: Option<String>,
     last_output_path: Option<PathBuf>,
@@ -252,6 +305,8 @@ impl BearCompressApp {
             path_rx,
             tray,
             language: Language::from_code(&cfg.language),
+            theme: Theme::from_str(&cfg.theme),
+            colors: glass::theme_colors(Theme::from_str(&cfg.theme)),
             error: None,
             result: None,
             last_output_path: None,
@@ -354,6 +409,7 @@ impl BearCompressApp {
     fn save_config(&self) {
         config::save(&AppConfig {
             language: self.language.code().to_string(),
+            theme: self.theme.code().to_string(),
             tier: match self.tier {
                 TierPreference::Auto => "auto",
                 TierPreference::Fast => "fast",
@@ -428,7 +484,7 @@ impl BearCompressApp {
 
 impl eframe::App for BearCompressApp {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        let c = glass::DARK_BG;
+        let c = self.colors.bg;
         [
             c.r() as f32 / 255.0,
             c.g() as f32 / 255.0,
@@ -467,7 +523,7 @@ impl eframe::App for BearCompressApp {
 
         let screen = ctx.content_rect();
         ui.painter()
-            .rect_filled(screen, CornerRadius::ZERO, glass::DARK_BG);
+            .rect_filled(screen, CornerRadius::ZERO, self.colors.bg);
 
         self.titlebar(ui);
 
@@ -492,12 +548,12 @@ impl eframe::App for BearCompressApp {
                         egui::RichText::new("BearCompress")
                             .size(26.0)
                             .strong()
-                            .color(TEXT_PRIMARY),
+                            .color(self.tc().text_primary),
                     );
                     ui.add_space(2.0);
                     ui.label(
                         egui::RichText::new(self.t("app.subtitle"))
-                            .color(TEXT_DIM)
+                            .color(self.tc().text_secondary)
                             .size(12.0),
                     );
                 });
@@ -544,7 +600,7 @@ impl eframe::App for BearCompressApp {
                 ui.vertical_centered(|ui| {
                     ui.label(
                         egui::RichText::new(self.t("app.footer"))
-                            .color(TEXT_DIM)
+                            .color(self.tc().text_secondary)
                             .size(11.0),
                     );
                 });
@@ -565,6 +621,10 @@ impl eframe::App for BearCompressApp {
 }
 
 impl BearCompressApp {
+    fn tc(&self) -> ThemeColors {
+        self.colors
+    }
+
     fn poll_job(&mut self) {
         if let Some(ref job) = self.job {
             while let Ok(p) = job.progress_rx.try_recv() {
@@ -641,7 +701,7 @@ impl BearCompressApp {
         ui.painter().rect_filled(
             bar_rect,
             CornerRadius::ZERO,
-            Color32::from_rgb(3, 7, 18),
+            self.colors.titlebar_bg,
         );
         ui.painter().hline(
             bar_rect.left()..=bar_rect.right(),
@@ -654,7 +714,7 @@ impl BearCompressApp {
             egui::Align2::LEFT_CENTER,
             "BearCompress",
             egui::FontId::proportional(12.0),
-            TEXT_DIM,
+            self.tc().text_secondary,
         );
 
         let close_rect = egui::Rect::from_min_size(
@@ -687,7 +747,7 @@ impl BearCompressApp {
             ui.painter().rect_filled(
                 gear_rect,
                 CornerRadius::ZERO,
-                Color32::from_rgba_unmultiplied(255, 255, 255, 25),
+                self.tc().titlebar_hover,
             );
         }
         if gear_resp.clicked() {
@@ -699,7 +759,7 @@ impl BearCompressApp {
             ui.painter().rect_filled(
                 min_rect,
                 CornerRadius::ZERO,
-                Color32::from_rgba_unmultiplied(255, 255, 255, 25),
+                self.tc().titlebar_hover,
             );
         }
         if min_resp.clicked() {
@@ -722,14 +782,14 @@ impl BearCompressApp {
             egui::Align2::CENTER_CENTER,
             "⚙",
             egui::FontId::proportional(16.0),
-            TEXT_DIM,
+            self.tc().text_secondary,
         );
         ui.painter().text(
             min_rect.center(),
             egui::Align2::CENTER_CENTER,
             "—",
             egui::FontId::proportional(14.0),
-            TEXT_DIM,
+            self.tc().text_secondary,
         );
         ui.painter().text(
             close_rect.center(),
@@ -739,7 +799,7 @@ impl BearCompressApp {
             if close_hover {
                 Color32::WHITE
             } else {
-                TEXT_DIM
+                self.tc().text_secondary
             },
         );
 
@@ -752,30 +812,30 @@ impl BearCompressApp {
         let cores_label =
             i18n::t(self.language, "info.cpu_cores_logical", &[&self.hw.cpu_cores.to_string()]);
 
-        glass::card_frame(12)
+        glass::card_frame(self.theme, 12)
             .inner_margin(egui::Margin::symmetric(14, 8))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
                         egui::RichText::new(self.t("hw.strip_cpu"))
                             .size(13.0)
-                            .color(TEXT_DIM),
+                            .color(self.tc().text_secondary),
                     );
                     ui.label(
                         egui::RichText::new(cores_label)
-                            .color(TEXT_PRIMARY)
+                            .color(self.tc().text_primary)
                             .size(13.0),
                     );
                     ui.separator();
                     ui.label(
                         egui::RichText::new(format!("{:.1}%", cpu_pct))
-                            .color(if cpu_pct > 70.0 { PINK } else { CYAN })
+                            .color(if cpu_pct > 70.0 { self.tc().pink } else { self.tc().cyan })
                             .size(13.0),
                     );
                     ui.separator();
                     ui.label(
                         egui::RichText::new(format!("{:.2} GB", mem_gb))
-                            .color(TEXT_PRIMARY)
+                            .color(self.tc().text_primary)
                             .size(13.0),
                     );
 
@@ -787,10 +847,10 @@ impl BearCompressApp {
                             TierPreference::Extreme => self.t("tier.extreme"),
                         };
                         let tier_color = match self.tier {
-                            TierPreference::Auto => TEXT_DIM,
-                            TierPreference::Fast => CYAN,
-                            TierPreference::Normal => TEXT_PRIMARY,
-                            TierPreference::Extreme => PURPLE,
+                            TierPreference::Auto => self.tc().text_secondary,
+                            TierPreference::Fast => self.tc().cyan,
+                            TierPreference::Normal => self.tc().text_primary,
+                            TierPreference::Extreme => self.tc().purple,
                         };
                         ui.label(
                             egui::RichText::new(format!(
@@ -811,14 +871,14 @@ impl BearCompressApp {
         let (rect, _resp) = ui.allocate_exact_size(desired_size, egui::Sense::hover());
 
         let border_color = if self.drop_hover {
-            PURPLE
+            self.tc().purple
         } else {
-            glass::BORDER
+            self.tc().border
         };
         let fill = if self.drop_hover {
             Color32::from_rgba_unmultiplied(168, 85, 247, 20)
         } else {
-            Color32::from_rgba_unmultiplied(255, 255, 255, 5)
+            self.tc().border_soft
         };
         ui.painter().rect_filled(rect, CornerRadius::same(16), fill);
 
@@ -858,7 +918,7 @@ impl BearCompressApp {
             egui::Align2::CENTER_CENTER,
             &drop_text,
             egui::FontId::proportional(15.0),
-            if self.drop_hover { PURPLE } else { TEXT_DIM },
+            if self.drop_hover { self.tc().purple } else { self.tc().text_secondary },
         );
 
         ui.add_space(8.0);
@@ -898,13 +958,13 @@ impl BearCompressApp {
     }
 
     fn file_info_card(&mut self, ui: &mut egui::Ui, file: &FileState) {
-        glass::card_frame(12)
+        glass::card_frame(self.theme, 12)
             .inner_margin(egui::Margin::same(16))
             .show(ui, |ui| {
                 fill_available_width(ui);
                 ui.label(
                     egui::RichText::new(file.path.display().to_string())
-                        .color(TEXT_PRIMARY)
+                        .color(self.tc().text_primary)
                         .size(13.0),
                 );
                 ui.add_space(8.0);
@@ -918,7 +978,7 @@ impl BearCompressApp {
                             chip
                         ))
                         .size(12.0)
-                        .color(CYAN),
+                        .color(self.tc().cyan),
                     )
                     .fill(Color32::from_rgba_unmultiplied(6, 182, 212, 25))
                     .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(6, 182, 212, 80)))
@@ -933,8 +993,8 @@ impl BearCompressApp {
                     .num_columns(2)
                     .spacing([24.0, 6.0])
                     .show(ui, |ui| {
-                        info_cell(ui, &self.t("info.size"), &format_size(file.analysis.total_size));
-                        info_cell(
+                        info_cell(self, ui, &self.t("info.size"), &format_size(file.analysis.total_size));
+                        info_cell(self,
                             ui,
                             &self.t("info.count"),
                             &file.analysis.file_count.to_string(),
@@ -943,8 +1003,8 @@ impl BearCompressApp {
                         if file.is_encrypted {
                             type_label = format!("{} · {}", type_label, self.t("info.encrypted"));
                         }
-                        info_cell(ui, &self.t("info.type"), &type_label);
-                        info_cell(
+                        info_cell(self, ui, &self.t("info.type"), &type_label);
+                        info_cell(self,
                             ui,
                             &self.t("info.cpu_cores"),
                             &i18n::t(
@@ -953,12 +1013,12 @@ impl BearCompressApp {
                                 &[&file.strategy_report.cpu_cores.to_string()],
                             ),
                         );
-                        info_cell(
+                        info_cell(self,
                             ui,
                             &self.t("info.cpu_usage"),
                             &format!("{:.1}%", file.strategy_report.cpu_usage),
                         );
-                        info_cell(
+                        info_cell(self,
                             ui,
                             &self.t("info.memory"),
                             &format!("{:.2} GB", file.strategy_report.available_memory_gb),
@@ -973,14 +1033,14 @@ impl BearCompressApp {
                     .show(ui, |ui| {
                         ui.label(
                             egui::RichText::new(self.t("info.strategy"))
-                                .color(PURPLE)
+                                .color(self.tc().purple)
                                 .size(12.0)
                                 .strong(),
                         );
                         ui.add_space(4.0);
                         ui.label(
                             egui::RichText::new(strategy_text(self.language, &file.strategy_report))
-                                .color(TEXT_PRIMARY)
+                                .color(self.tc().text_primary)
                                 .size(12.0),
                         );
                     });
@@ -999,13 +1059,13 @@ impl BearCompressApp {
                     .color(if compress_enabled {
                         Color32::WHITE
                     } else {
-                        TEXT_DIM
+                        self.tc().text_tertiary
                     }),
             )
             .fill(if compress_enabled {
-                PURPLE
+                self.tc().purple
             } else {
-                Color32::from_rgb(40, 50, 70)
+                self.tc().surface_panel
             })
             .min_size(Vec2::new(160.0, 40.0))
             .corner_radius(CornerRadius::same(10));
@@ -1029,13 +1089,13 @@ impl BearCompressApp {
                     .color(if decompress_enabled {
                         Color32::WHITE
                     } else {
-                        TEXT_DIM
+                        self.tc().text_tertiary
                     }),
             )
             .fill(if decompress_enabled {
-                CYAN
+                self.tc().purple
             } else {
-                Color32::from_rgb(40, 50, 70)
+                self.tc().surface_panel
             })
             .min_size(Vec2::new(160.0, 40.0))
             .corner_radius(CornerRadius::same(10));
@@ -1085,7 +1145,7 @@ impl BearCompressApp {
             .map(|j| j.kind)
             .unwrap_or(OperationKind::Compress);
 
-        glass::card_frame(12)
+        glass::card_frame(self.theme, 12)
             .inner_margin(egui::Margin::same(16))
             .show(ui, |ui| {
                 let title = match (kind, paused) {
@@ -1100,11 +1160,11 @@ impl BearCompressApp {
                     } else {
                         format!("{} {:.0}%", title, pct)
                     })
-                        .color(if paused { CYAN } else { TEXT_PRIMARY })
+                        .color(if paused { self.tc().cyan } else { self.tc().text_primary })
                         .size(14.0),
                 );
                 if !message.is_empty() {
-                    ui.label(egui::RichText::new(message).color(TEXT_DIM).size(12.0));
+                    ui.label(egui::RichText::new(message).color(self.tc().text_secondary).size(12.0));
                 }
                 ui.add_space(8.0);
 
@@ -1127,7 +1187,7 @@ impl BearCompressApp {
                         egui::Rect::from_min_size(bar_rect.min, Vec2::new(fill_w, bar_rect.height()));
                     let t = pct / 100.0;
                     let color = if paused {
-                        CYAN
+                        self.tc().cyan
                     } else {
                         Color32::from_rgb(
                             (168.0 + (6.0 - 168.0) * t) as u8,
@@ -1181,7 +1241,7 @@ impl BearCompressApp {
     }
 
     fn result_card(&mut self, ui: &mut egui::Ui, result: &str, is_error: bool) {
-        glass::card_frame(12)
+        glass::card_frame(self.theme, 12)
             .inner_margin(egui::Margin::same(16))
             .show(ui, |ui| {
                 ui.vertical_centered(|ui| {
@@ -1190,11 +1250,11 @@ impl BearCompressApp {
                     } else {
                         self.t("result.done")
                     };
-                    let color = if is_error { PINK } else { GREEN };
+                    let color = if is_error { self.tc().pink } else { self.tc().green };
                     ui.label(egui::RichText::new(title).size(18.0).color(color));
                 });
                 ui.add_space(8.0);
-                ui.label(egui::RichText::new(result).color(TEXT_PRIMARY).size(13.0));
+                ui.label(egui::RichText::new(result).color(self.tc().text_primary).size(13.0));
 
                 if !is_error {
                     ui.add_space(12.0);
@@ -1220,22 +1280,22 @@ impl BearCompressApp {
     }
 
     fn error_card(&mut self, ui: &mut egui::Ui, message: &str) {
-        glass::card_frame(12)
+        glass::card_frame(self.theme, 12)
             .fill(Color32::from_rgba_unmultiplied(225, 29, 72, 30))
             .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(225, 29, 72, 80)))
             .inner_margin(egui::Margin::same(16))
             .show(ui, |ui| {
-                ui.label(egui::RichText::new(self.t("common.error")).color(PINK).size(14.0).strong());
+                ui.label(egui::RichText::new(self.t("common.error")).color(self.tc().pink).size(14.0).strong());
                 ui.add_space(4.0);
-                ui.label(egui::RichText::new(message).color(TEXT_PRIMARY).size(13.0));
+                ui.label(egui::RichText::new(message).color(self.tc().text_primary).size(13.0));
             });
     }
 
-    fn settings_section(ui: &mut egui::Ui, label: &str) {
+    fn settings_section(app: &BearCompressApp, ui: &mut egui::Ui, label: &str) {
         ui.label(
             egui::RichText::new(label)
                 .size(10.0)
-                .color(TEXT_DIM)
+                .color(app.tc().text_secondary)
                 .small(),
         );
         ui.add_space(2.0);
@@ -1253,7 +1313,7 @@ impl BearCompressApp {
         let key_none = self.t("crypto.key_file_none");
         let hint_key = self.t("crypto.hint_key_file");
 
-        glass::card_frame(10)
+        glass::card_frame(self.theme, 10)
             .inner_margin(egui::Margin::same(12))
             .show(ui, |ui| {
                 fill_available_width(ui);
@@ -1261,14 +1321,14 @@ impl BearCompressApp {
                     ui.checkbox(&mut self.crypto_enable, label_enable);
                     ui.label(
                         egui::RichText::new(&hint_lossless)
-                            .color(TEXT_DIM)
+                            .color(self.tc().text_secondary)
                             .size(11.0),
                     );
                     ui.add_space(6.0);
                 } else if file.is_encrypted {
                     ui.label(
                         egui::RichText::new(&label_encrypted)
-                            .color(CYAN)
+                            .color(self.tc().cyan)
                             .size(12.0)
                             .strong(),
                     );
@@ -1276,7 +1336,7 @@ impl BearCompressApp {
                 } else if file.supports_password {
                     ui.label(
                         egui::RichText::new(&hint_archive_password)
-                            .color(TEXT_DIM)
+                            .color(self.tc().text_secondary)
                             .size(11.0),
                     );
                     ui.add_space(4.0);
@@ -1289,7 +1349,7 @@ impl BearCompressApp {
                     ui.horizontal(|ui| {
                         ui.label(
                             egui::RichText::new(&label_password)
-                                .color(TEXT_DIM)
+                                .color(self.tc().text_secondary)
                                 .size(12.0),
                         );
                         ui.add(
@@ -1303,7 +1363,7 @@ impl BearCompressApp {
                     ui.horizontal(|ui| {
                         ui.label(
                             egui::RichText::new(&label_key)
-                                .color(TEXT_DIM)
+                                .color(self.tc().text_secondary)
                                 .size(12.0),
                         );
                         let key_label = self
@@ -1313,7 +1373,7 @@ impl BearCompressApp {
                             .and_then(|n| n.to_str())
                             .map(|s| s.to_string())
                             .unwrap_or_else(|| key_none.clone());
-                        ui.label(egui::RichText::new(key_label).size(12.0).color(TEXT_PRIMARY));
+                        ui.label(egui::RichText::new(key_label).size(12.0).color(self.tc().text_primary));
                         if ui.button(&btn_pick).clicked() {
                             if let Some(path) = rfd::FileDialog::new().pick_file() {
                                 self.crypto_key_file = Some(path);
@@ -1327,7 +1387,7 @@ impl BearCompressApp {
                     });
                     ui.label(
                         egui::RichText::new(&hint_key)
-                            .color(TEXT_DIM)
+                            .color(self.tc().text_secondary)
                             .size(11.0),
                     );
                 }
@@ -1356,7 +1416,7 @@ impl BearCompressApp {
             .open(&mut open)
             .default_width(320.0)
             .frame(
-                glass::card_frame(12).inner_margin(egui::Margin::symmetric(16, 12)),
+                glass::card_frame(self.theme, 12).inner_margin(egui::Margin::symmetric(16, 12)),
             )
             .show(&ctx, |ui| {
                 ui.label(label_password);
@@ -1383,7 +1443,7 @@ impl BearCompressApp {
                 });
                 ui.label(
                     egui::RichText::new(hint_key)
-                        .color(TEXT_DIM)
+                        .color(self.tc().text_secondary)
                         .size(11.0),
                 );
                 ui.add_space(10.0);
@@ -1425,6 +1485,7 @@ impl BearCompressApp {
             .interactable(false)
             .show(&ctx, |ui| {
                 glass::paint_modal_backdrop(
+                    self.theme,
                     ui.painter(),
                     egui::Rect::from_min_size(screen.left_top(), screen.size()),
                 );
@@ -1471,7 +1532,7 @@ impl BearCompressApp {
             .max_width(360.0)
             .max_height(max_modal_h)
             .frame(
-                glass::card_frame(12)
+                glass::card_frame(self.theme, 12)
                     .inner_margin(egui::Margin::symmetric(14, 10)),
             )
             .show(&ctx, |ui| {
@@ -1479,7 +1540,7 @@ impl BearCompressApp {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
                 ui.spacing_mut().button_padding = Vec2::new(10.0, 4.0);
 
-                Self::settings_section(ui, &label_language);
+                Self::settings_section(self, ui, &label_language);
                 egui::ComboBox::from_id_salt("settings_language")
                     .width(ui.available_width())
                     .selected_text(self.language.native_name())
@@ -1494,7 +1555,34 @@ impl BearCompressApp {
                     });
                 ui.add_space(6.0);
 
-                Self::settings_section(ui, &label_format);
+                let label_theme = self.t("settings.theme");
+                let label_dark = self.t("settings.theme_dark");
+                let label_light = self.t("settings.theme_light");
+                Self::settings_section(self, ui, &label_theme);
+                ui.horizontal(|ui| {
+                    let half_w = (ui.available_width() - 4.0) / 2.0;
+                    let dark_btn = egui::Button::new(
+                        egui::RichText::new(format!("◉  {label_dark}"))
+                            .color(if self.theme == Theme::Dark { self.tc().cyan } else { self.tc().text_secondary })
+                    ).min_size(Vec2::new(half_w, 28.0));
+                    let light_btn = egui::Button::new(
+                        egui::RichText::new(format!("☀  {label_light}"))
+                            .color(if self.theme == Theme::Light { self.tc().cyan } else { self.tc().text_secondary })
+                    ).min_size(Vec2::new(half_w, 28.0));
+                    if ui.add(dark_btn).clicked() && self.theme != Theme::Dark {
+                        self.theme = Theme::Dark;
+                        self.colors = glass::theme_colors(Theme::Dark);
+                        setup_theme(&ctx, Theme::Dark);
+                    }
+                    if ui.add(light_btn).clicked() && self.theme != Theme::Light {
+                        self.theme = Theme::Light;
+                        self.colors = glass::theme_colors(Theme::Light);
+                        setup_theme(&ctx, Theme::Light);
+                    }
+                });
+                ui.add_space(6.0);
+
+                Self::settings_section(self, ui, &label_format);
                 egui::ComboBox::from_id_salt("settings_format")
                     .width(ui.available_width())
                     .selected_text(&selected_format)
@@ -1519,12 +1607,12 @@ impl BearCompressApp {
                     });
                 ui.label(
                     egui::RichText::new(&format_hint)
-                        .color(TEXT_DIM)
+                        .color(self.tc().text_secondary)
                         .size(10.0),
                 );
                 ui.add_space(6.0);
 
-                Self::settings_section(ui, &label_tier);
+                Self::settings_section(self, ui, &label_tier);
                 egui::ComboBox::from_id_salt("settings_tier")
                     .width(ui.available_width())
                     .selected_text(match self.tier {
@@ -1559,7 +1647,7 @@ impl BearCompressApp {
                 #[cfg(windows)]
                 {
                     ui.add_space(6.0);
-                    Self::settings_section(ui, &label_shell);
+                    Self::settings_section(self, ui, &label_shell);
                     let shell_w = ui.available_width();
                     let shell_button = |ui: &mut egui::Ui, label: &str| -> egui::Response {
                         ui.add_sized([shell_w, 26.0], egui::Button::new(label))
@@ -1605,7 +1693,7 @@ impl BearCompressApp {
                     ui.add_space(4.0);
                     ui.label(
                         egui::RichText::new(&self.settings_notice)
-                            .color(CYAN)
+                            .color(self.tc().cyan)
                             .size(11.0),
                     );
                 }
@@ -1826,9 +1914,17 @@ impl BearCompressApp {
     }
 }
 
-fn info_cell(ui: &mut egui::Ui, label: &str, value: &str) {
-    ui.label(egui::RichText::new(label).color(TEXT_DIM).size(12.0));
-    ui.label(egui::RichText::new(value).color(TEXT_PRIMARY).size(13.0));
+fn info_cell(app: &BearCompressApp, ui: &mut egui::Ui, label: &str, value: &str) {
+    ui.label(
+        egui::RichText::new(label)
+            .color(app.tc().text_secondary)
+            .size(12.0),
+    );
+    ui.label(
+        egui::RichText::new(value)
+            .color(app.tc().text_primary)
+            .size(13.0),
+    );
     ui.end_row();
 }
 

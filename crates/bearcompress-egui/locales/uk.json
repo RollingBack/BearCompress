@@ -61,6 +61,9 @@
   "settings.save": "Зберегти та закрити",
   "settings.success": "Успішно",
   "settings.unregister_success": "Реєстрацію скасовано",
+  "settings.theme": "Тема",
+  "settings.theme_dark": "Темна",
+  "settings.theme_light": "Світла",
   "settings.menu_auto": "Авто (розумне визначення)",
   "strategy.compress": "Рекомендовано стиснення {0}, {1} потоків, zstd-{2}",
   "strategy.decompress": "Рекомендовано {0} потоків для розпакування",
@@ -169,6 +172,7 @@
   "error.password_required": "Потрібен пароль або ключовий файл",
   "error.password_wrong": "Невірний пароль або ключовий файл",
   "error.encryption_format_unsupported": "Шифрування підтримується лише для ZIP і 7Z",
+  "error.thread_panic": "Внутрішня помилка — перезапустіть програму",
   "error.key_file_read": "Не вдалося прочитати ключовий файл: {0}",
   "crypto.enable": "Зашифрувати архів (ZIP / 7Z)",
   "crypto.password": "Пароль",
@@ -180,6 +184,7 @@
   "crypto.hint_key_file": "Ключовий файл: зображення, аудіо або будь-який файл. Має бути ідентичним при розпакуванні.",
   "crypto.modal_title": "Введіть облікові дані",
   "crypto.confirm": "OK",
+  "crypto.archive_password_hint": "Введіть пароль, якщо архів зашифровано (сумісно з 7-Zip).",
   "info.encrypted": "Зашифровано",
   "format.seven_z": ".7z",
   "format.zip": ".zip",
@@ -188,5 +193,7 @@
   "format.tar": ".tar",
   "format.zstd": ".tar.zst / .zst (ZSTD, рекомендовано)",
   "format.zstd_short": ".tar.zst (рекомендовано)",
+  "progress.encrypting_7z": "Шифрування AES (виведення ключа може зайняти деякий час)...",
+  "error.disk_space_insufficient": "Недостатньо місця на диску {2}: потрібно ~{0} (розпаковано ~{3}), вільно лише {1}",
   "info.cpu_cores_logical": "{0} лог. ядер"
 }

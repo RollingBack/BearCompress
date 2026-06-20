@@ -61,6 +61,9 @@
   "settings.save": "Kaydet ve Kapat",
   "settings.success": "Başarılı",
   "settings.unregister_success": "Kayıt başarıyla kaldırıldı",
+  "settings.theme": "Tema",
+  "settings.theme_dark": "Koyu",
+  "settings.theme_light": "Açık",
   "settings.menu_auto": "Otomatik (akıllı algılama)",
   "strategy.compress": "Önerilen: {0} sıkıştırma, {1} iş parçacığı, zstd-{2}",
   "strategy.decompress": "Önerilen: açma için {0} iş parçacığı",
@@ -169,6 +172,7 @@
   "error.password_required": "Parola veya anahtar dosya gerekli",
   "error.password_wrong": "Yanlış parola veya anahtar dosya",
   "error.encryption_format_unsupported": "Şifreleme yalnızca ZIP ve 7Z için desteklenir",
+  "error.thread_panic": "Dahili hata — lütfen uygulamayı yeniden başlatın",
   "error.key_file_read": "Anahtar dosya okunamadı: {0}",
   "crypto.enable": "Arşivi şifrele (ZIP / 7Z)",
   "crypto.password": "Parola",
@@ -180,6 +184,7 @@
   "crypto.hint_key_file": "Anahtar dosya: görsel, ses veya herhangi bir dosya. Açarken aynı olmalıdır.",
   "crypto.modal_title": "Kimlik bilgilerini girin",
   "crypto.confirm": "Tamam",
+  "crypto.archive_password_hint": "Bu arşiv şifreliyse parola girin (7-Zip uyumlu).",
   "info.encrypted": "Şifreli",
   "format.seven_z": ".7z",
   "format.zip": ".zip",
@@ -188,5 +193,7 @@
   "format.tar": ".tar",
   "format.zstd": ".tar.zst / .zst (ZSTD, önerilen)",
   "format.zstd_short": ".tar.zst (önerilen)",
+  "progress.encrypting_7z": "AES ile şifreleniyor (anahtar türetme biraz sürebilir)...",
+  "error.disk_space_insufficient": "{2} diskinde yeterli alan yok: yaklaşık {0} gerekli (açılmış ~{3}), yalnızca {1} boş",
   "info.cpu_cores_logical": "{0} mantıksal çekirdek"
 }

@@ -61,6 +61,9 @@
   "settings.save": "Saqlash va yopish",
   "settings.success": "Muvaffaqiyatli",
   "settings.unregister_success": "Ro'yxatdan o'tkazish bekor qilindi",
+  "settings.theme": "Mavzu",
+  "settings.theme_dark": "Qorongʻi",
+  "settings.theme_light": "Yorugʻ",
   "settings.menu_auto": "Avto (aqlli aniqlash)",
   "strategy.compress": "Tavsiya: {0} siqish, {1} oqim, zstd-{2}",
   "strategy.decompress": "Tavsiya: ochish uchun {0} oqim",
@@ -169,6 +172,7 @@
   "error.password_required": "Parol yoki kalit fayl talab qilinadi",
   "error.password_wrong": "Noto'g'ri parol yoki kalit fayl",
   "error.encryption_format_unsupported": "Shifrlash faqat ZIP va 7Z uchun qo'llab-quvvatlanadi",
+  "error.thread_panic": "Ichki xato — ilovani qayta ishga tushiring",
   "error.key_file_read": "Kalit faylni o'qib bo'lmadi: {0}",
   "crypto.enable": "Arxivni shifrlash (ZIP / 7Z)",
   "crypto.password": "Parol",
@@ -180,6 +184,7 @@
   "crypto.hint_key_file": "Kalit fayl: rasm, audio yoki har qanday fayl. Ochishda bir xil bo'lishi kerak.",
   "crypto.modal_title": "Hisob ma'lumotlarini kiriting",
   "crypto.confirm": "OK",
+  "crypto.archive_password_hint": "Bu arxiv shifrlangan bo'lsa, parol kiriting (7-Zip bilan mos).",
   "info.encrypted": "Shifrlangan",
   "format.seven_z": ".7z",
   "format.zip": ".zip",
@@ -188,5 +193,7 @@
   "format.tar": ".tar",
   "format.zstd": ".tar.zst / .zst (ZSTD, tavsiya etiladi)",
   "format.zstd_short": ".tar.zst (tavsiya etiladi)",
+  "progress.encrypting_7z": "AES bilan shifrlanmoqda (kalit hosil qilish biroz vaqt olishi mumkin)...",
+  "error.disk_space_insufficient": "{2} diskida joy yetarli emas: taxminan {0} kerak (ochilgan ~{3}), faqat {1} bo'sh",
   "info.cpu_cores_logical": "{0} mantiqiy yadro"
 }

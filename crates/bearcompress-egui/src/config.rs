@@ -7,6 +7,7 @@ pub struct AppConfig {
     pub language: String,
     pub tier: String,
     pub format: String,
+    pub theme: String,
 }
 
 impl Default for AppConfig {
@@ -15,6 +16,7 @@ impl Default for AppConfig {
             language: "zh".into(),
             tier: "auto".into(),
             format: "zst".into(),
+            theme: "dark".into(),
         }
     }
 }

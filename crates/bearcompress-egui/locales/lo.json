@@ -61,6 +61,9 @@
   "settings.save": "ບັນທຶກ ແລະ ປິດ",
   "settings.success": "ສຳເລັດ",
   "settings.unregister_success": "ຍົກເລີກການລົງທະບຽນສຳເລັດ",
+  "settings.theme": "ຮູບແບບ",
+  "settings.theme_dark": "ມືດ",
+  "settings.theme_light": "ສະຫວ່າງ",
   "settings.menu_auto": "ອັດຕະໂນມັດ (ກວດຈັບອັດສະຫຼຽບ)",
   "strategy.compress": "ແນະນຳການອັດບີບ {0}, {1} ເທຣດ, zstd-{2}",
   "strategy.decompress": "ແນະນຳ {0} ເທຣດສຳລັບການແຕກໄຟລ໌",
@@ -169,6 +172,7 @@
   "error.password_required": "ຕ້ອງມີລະຫັດຜ່ານ ຫຼື ໄຟລ໌ກະແຈ",
   "error.password_wrong": "ລະຫັດຜ່ານ ຫຼື ໄຟລ໌ກະແຈບໍ່ຖືກ",
   "error.encryption_format_unsupported": "ຮອງຮັບການເຂົ້າລະຫັດແຕ່ ZIP ແລະ 7Z ເທົ່ານັ້ນ",
+  "error.thread_panic": "ຂໍ້ຜິດພາດພາຍໃນ — ກະລຸນາເປີດແອັບໃໝ່",
   "error.key_file_read": "ອ່ານໄຟລ໌ກະແຈບໍ່ໄດ້: {0}",
   "crypto.enable": "ເຂົ້າລະຫັດແຟ້ມ (ZIP / 7Z)",
   "crypto.password": "ລະຫັດຜ່ານ",
@@ -180,6 +184,7 @@
   "crypto.hint_key_file": "ໄຟລ໌ກະແຈ: ຮູບ ສຽງ ຫຼື ໄຟລ໌ໃດກໍໄດ້ ຕ້ອງຄືກັນເມື່ອແຕກໄຟລ໌",
   "crypto.modal_title": "ໃສ່ຂໍ້ມູນຢືນຢັນ",
   "crypto.confirm": "ຕົກລົງ",
+  "crypto.archive_password_hint": "ໃສ່ລະຫັດຜ່ານຖ້າແຟ້ມນີ້ເຂົ້າລະຫັດແລ້ວ (ເຂົ້າກັນ 7-Zip).",
   "info.encrypted": "ເຂົ້າລະຫັດແລ້ວ",
   "format.seven_z": ".7z",
   "format.zip": ".zip",
@@ -188,5 +193,7 @@
   "format.tar": ".tar",
   "format.zstd": ".tar.zst / .zst (ZSTD, ແນະນຳ)",
   "format.zstd_short": ".tar.zst (ແນະນຳ)",
+  "progress.encrypting_7z": "ກຳລັງເຂົ້າລະຫັດ AES (ການສ້າງກະແຈອາດໃຊ້ເວລາສັກຄູ່)...",
+  "error.disk_space_insufficient": "ພື້ນທີ່ດິສ {2} ບໍ່ພໍ: ຕ້ອງການປະມານ {0} (ແຕກໄຟລ໌ ~{3}) ເຫຼືອ {1}",
   "info.cpu_cores_logical": "{0} ຄໍລ໌ລອຈິກ"
 }

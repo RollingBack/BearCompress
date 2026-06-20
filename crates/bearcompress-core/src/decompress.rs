@@ -479,12 +479,22 @@ fn decompress_7z(
                 &temp_dir,
                 sevenz_rust::Password::from(password.as_str()),
                 |entry, reader, _| {
+                    if let Some(t) = cancel {
+                        if t.is_cancelled() {
+                            return Err(sevenz_rust::Error::Other("cancelled".into()));
+                        }
+                    }
                     extract_sevenz_entry(entry, reader, &temp_dir, fallback_name.as_deref())
                 },
             )
             .map_err(map_sevenz_error)?;
         } else {
             sevenz_rust::decompress_file_with_extract_fn(source, &temp_dir, |entry, reader, _| {
+                if let Some(t) = cancel {
+                    if t.is_cancelled() {
+                        return Err(sevenz_rust::Error::Other("cancelled".into()));
+                    }
+                }
                 extract_sevenz_entry(entry, reader, &temp_dir, fallback_name.as_deref())
             })
             .map_err(map_sevenz_error)?;
@@ -1072,7 +1082,10 @@ fn decompress_tar(
 
     report(progress, 5, 100, i18n("progress.decompressing_tar"), false);
 
-
+    // Zip bomb protection: cap output at 100x source size (min 10 GB)
+    let source_size = std::fs::metadata(source).map(|m| m.len()).unwrap_or(0);
+    let max_output = (source_size as u128).saturating_mul(100).max(10 * 1024 * 1024 * 1024);
+    let mut total_written: u128 = 0;
 
     let entries: Vec<_> = archive
 
@@ -1147,6 +1160,13 @@ fn decompress_tar(
             let len = header.size().unwrap_or(0);
 
             stats.add_file(len);
+            total_written = total_written.saturating_add(len as u128);
+            if total_written > max_output {
+                return Err(err(i18n1(
+                    "error.zip_bomb",
+                    (max_output / (1024 * 1024 * 1024)).to_string(),
+                )));
+            }
 
         }
 

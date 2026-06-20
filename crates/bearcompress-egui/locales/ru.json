@@ -61,6 +61,9 @@
   "settings.save": "Сохранить и закрыть",
   "settings.success": "Успешно",
   "settings.unregister_success": "Регистрация отменена",
+  "settings.theme": "Тема",
+  "settings.theme_dark": "Тёмная",
+  "settings.theme_light": "Светлая",
   "settings.menu_auto": "Авто (умное определение)",
   "strategy.compress": "Рекомендуется сжатие {0}, {1} потоков, zstd-{2}",
   "strategy.decompress": "Рекомендуется {0} потоков для распаковки",
@@ -169,6 +172,7 @@
   "error.password_required": "Требуется пароль или ключевой файл",
   "error.password_wrong": "Неверный пароль или ключевой файл",
   "error.encryption_format_unsupported": "Шифрование поддерживается только для ZIP и 7Z",
+  "error.thread_panic": "Внутренняя ошибка — перезапустите приложение",
   "error.key_file_read": "Не удалось прочитать ключевой файл: {0}",
   "crypto.enable": "Зашифровать архив (ZIP / 7Z)",
   "crypto.password": "Пароль",
@@ -180,6 +184,7 @@
   "crypto.hint_key_file": "Ключевой файл: изображение, аудио или любой файл. При распаковке должен совпадать.",
   "crypto.modal_title": "Введите учётные данные",
   "crypto.confirm": "OK",
+  "crypto.archive_password_hint": "Введите пароль, если архив зашифрован (совместимо с 7-Zip).",
   "info.encrypted": "Зашифровано",
   "format.seven_z": ".7z",
   "format.zip": ".zip",
@@ -188,5 +193,7 @@
   "format.tar": ".tar",
   "format.zstd": ".tar.zst / .zst (ZSTD, рекомендуется)",
   "format.zstd_short": ".tar.zst (рекомендуется)",
+  "progress.encrypting_7z": "Шифрование AES (вывод ключа может занять некоторое время)...",
+  "error.disk_space_insufficient": "Недостаточно места на диске {2}: нужно ~{0} (распаковано ~{3}), свободно только {1}",
   "info.cpu_cores_logical": "{0} лог. ядер"
 }

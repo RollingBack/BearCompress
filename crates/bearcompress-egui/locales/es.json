@@ -61,6 +61,9 @@
   "settings.save": "Guardar y cerrar",
   "settings.success": "Éxito",
   "settings.unregister_success": "Desregistrado correctamente",
+  "settings.theme": "Tema",
+  "settings.theme_dark": "Oscuro",
+  "settings.theme_light": "Claro",
   "settings.menu_auto": "Auto (detección inteligente)",
   "strategy.compress": "Recomendado: compresión {0}, {1} hilos, zstd-{2}",
   "strategy.decompress": "Recomendado: {0} hilos para descompresión",
@@ -169,6 +172,7 @@
   "error.password_required": "Se requiere contraseña o archivo clave",
   "error.password_wrong": "Contraseña o archivo clave incorrecto",
   "error.encryption_format_unsupported": "El cifrado solo es compatible con ZIP y 7Z",
+  "error.thread_panic": "Error interno — reinicia la aplicación",
   "error.key_file_read": "No se puede leer el archivo clave: {0}",
   "crypto.enable": "Cifrar archivo (ZIP / 7Z)",
   "crypto.password": "Contraseña",
@@ -180,6 +184,7 @@
   "crypto.hint_key_file": "Archivo clave: imagen, audio o cualquier archivo. Debe ser idéntico al descomprimir.",
   "crypto.modal_title": "Introducir credenciales",
   "crypto.confirm": "OK",
+  "crypto.archive_password_hint": "Introduce una contraseña si este archivo está cifrado (compatible con 7-Zip).",
   "info.encrypted": "Cifrado",
   "format.seven_z": ".7z",
   "format.zip": ".zip",
@@ -188,5 +193,7 @@
   "format.tar": ".tar",
   "format.zstd": ".tar.zst / .zst (ZSTD, recomendado)",
   "format.zstd_short": ".tar.zst (recomendado)",
+  "progress.encrypting_7z": "Cifrando con AES (la derivación de clave puede tardar un momento)...",
+  "error.disk_space_insufficient": "Espacio insuficiente en {2}: se necesitan ~{0} (descomprimido ~{3}), solo {1} libre",
   "info.cpu_cores_logical": "{0} núcleos lógicos"
 }

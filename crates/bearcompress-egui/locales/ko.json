@@ -61,6 +61,9 @@
   "settings.save": "저장 및 닫기",
   "settings.success": "성공",
   "settings.unregister_success": "등록 해제됨",
+  "settings.theme": "테마",
+  "settings.theme_dark": "다크",
+  "settings.theme_light": "라이트",
   "settings.menu_auto": "자동 (스마트 감지)",
   "strategy.compress": "{0} 압축, {1} 스레드, zstd-{2} 권장",
   "strategy.decompress": "압축 해제에 {0} 스레드 권장",
@@ -169,6 +172,7 @@
   "error.password_required": "비밀번호 또는 키 파일이 필요합니다",
   "error.password_wrong": "비밀번호 또는 키 파일이 올바르지 않습니다",
   "error.encryption_format_unsupported": "암호화는 ZIP 및 7Z 형식만 지원됩니다",
+  "error.thread_panic": "내부 오류 — 앱을 다시 시작해 주세요",
   "error.key_file_read": "키 파일을 읽을 수 없습니다: {0}",
   "crypto.enable": "아카이브 암호화 (ZIP / 7Z)",
   "crypto.password": "비밀번호",
@@ -180,6 +184,7 @@
   "crypto.hint_key_file": "키 파일: 이미지, 오디오 또는 임의의 파일. 압축 해제 시 동일해야 합니다.",
   "crypto.modal_title": "인증 정보 입력",
   "crypto.confirm": "확인",
+  "crypto.archive_password_hint": "이 아카이브가 암호화된 경우 비밀번호를 입력하세요 (7-Zip 호환).",
   "info.encrypted": "암호화됨",
   "format.seven_z": ".7z",
   "format.zip": ".zip",
@@ -188,5 +193,7 @@
   "format.tar": ".tar",
   "format.zstd": ".tar.zst / .zst (ZSTD, 권장)",
   "format.zstd_short": ".tar.zst (권장)",
+  "progress.encrypting_7z": "AES 암호화 중 (키 파생에 시간이 걸릴 수 있습니다)...",
+  "error.disk_space_insufficient": "디스크 {2} 공간 부족: 약 {0} 필요 (압축 해제 후 ~{3}), {1}만 남음",
   "info.cpu_cores_logical": "{0} 논리 코어"
 }

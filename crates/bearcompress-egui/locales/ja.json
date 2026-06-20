@@ -61,6 +61,9 @@
   "settings.save": "保存して閉じる",
   "settings.success": "成功",
   "settings.unregister_success": "登録解除しました",
+  "settings.theme": "テーマ",
+  "settings.theme_dark": "ダーク",
+  "settings.theme_light": "ライト",
   "settings.menu_auto": "自動（スマート検出）",
   "strategy.compress": "{0}圧縮、{1}スレッド、zstd-{2}を推奨",
   "strategy.decompress": "解凍に{0}スレッドを推奨",
@@ -169,6 +172,7 @@
   "error.password_required": "パスワードまたはキーファイルが必要です",
   "error.password_wrong": "パスワードまたはキーファイルが正しくありません",
   "error.encryption_format_unsupported": "暗号化は ZIP と 7Z のみ対応しています",
+  "error.thread_panic": "内部エラー — アプリを再起動してください",
   "error.key_file_read": "キーファイルを読み込めません: {0}",
   "crypto.enable": "アーカイブを暗号化（ZIP / 7Z）",
   "crypto.password": "パスワード",
@@ -180,6 +184,7 @@
   "crypto.hint_key_file": "キーファイル：画像・音声・任意のファイル。展開時に完全に同一である必要があります。",
   "crypto.modal_title": "認証情報を入力",
   "crypto.confirm": "OK",
+  "crypto.archive_password_hint": "このアーカイブが暗号化されている場合はパスワードを入力してください（7-Zip 互換）。",
   "info.encrypted": "暗号化済み",
   "format.seven_z": ".7z",
   "format.zip": ".zip",
@@ -188,5 +193,7 @@
   "format.tar": ".tar",
   "format.zstd": ".tar.zst / .zst (ZSTD、おすすめ)",
   "format.zstd_short": ".tar.zst（おすすめ）",
+  "progress.encrypting_7z": "AES 暗号化中（鍵導出に少し時間がかかる場合があります）...",
+  "error.disk_space_insufficient": "ディスク {2} の空き容量不足：約 {0} 必要（展開後 ~{3}）、残り {1}",
   "info.cpu_cores_logical": "{0} 論理コア"
 }

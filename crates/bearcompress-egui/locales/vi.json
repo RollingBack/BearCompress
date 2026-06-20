@@ -61,6 +61,9 @@
   "settings.save": "Lưu và đóng",
   "settings.success": "Thành công",
   "settings.unregister_success": "Đã hủy đăng ký thành công",
+  "settings.theme": "Giao diện",
+  "settings.theme_dark": "Tối",
+  "settings.theme_light": "Sáng",
   "settings.menu_auto": "Tự động (phát hiện thông minh)",
   "strategy.compress": "Khuyến nghị nén {0}, {1} luồng, zstd-{2}",
   "strategy.decompress": "Khuyến nghị {0} luồng để giải nén",
@@ -169,6 +172,7 @@
   "error.password_required": "Cần mật khẩu hoặc tệp khóa",
   "error.password_wrong": "Mật khẩu hoặc tệp khóa không đúng",
   "error.encryption_format_unsupported": "Mã hóa chỉ hỗ trợ ZIP và 7Z",
+  "error.thread_panic": "Lỗi nội bộ — vui lòng khởi động lại ứng dụng",
   "error.key_file_read": "Không đọc được tệp khóa: {0}",
   "crypto.enable": "Mã hóa kho lưu trữ (ZIP / 7Z)",
   "crypto.password": "Mật khẩu",
@@ -180,6 +184,7 @@
   "crypto.hint_key_file": "Tệp khóa: ảnh, âm thanh hoặc bất kỳ tệp nào. Phải giống hệt khi giải nén.",
   "crypto.modal_title": "Nhập thông tin xác thực",
   "crypto.confirm": "OK",
+  "crypto.archive_password_hint": "Nhập mật khẩu nếu kho lưu trữ này đã được mã hóa (tương thích 7-Zip).",
   "info.encrypted": "Đã mã hóa",
   "format.seven_z": ".7z",
   "format.zip": ".zip",
@@ -188,5 +193,7 @@
   "format.tar": ".tar",
   "format.zstd": ".tar.zst / .zst (ZSTD, khuyến nghị)",
   "format.zstd_short": ".tar.zst (khuyến nghị)",
+  "progress.encrypting_7z": "Đang mã hóa AES (dẫn xuất khóa có thể mất một lúc)...",
+  "error.disk_space_insufficient": "Không đủ dung lượng trên {2}: cần khoảng {0} (giải nén ~{3}), chỉ còn {1}",
   "info.cpu_cores_logical": "{0} lõi logic"
 }
