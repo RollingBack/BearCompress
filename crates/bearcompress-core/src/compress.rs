@@ -854,17 +854,37 @@ fn zstd_copy_input<W: Write>(
 // ── 7-Zip CLI backend ────────────────────────────────────────────
 //
 // Windows 11 内置的 libarchive 无法解析 sevenz-rust 输出的 .7z 文件。
-// 但 7-Zip 官方 CLI 的输出与 Win11 完全兼容。因此当系统安装了 7-Zip 时，
-// 优先使用它的 CLI 来生成 .7z 压缩包；未安装时回退到纯 Rust 实现。
+// 但 7-Zip 官方 CLI 的输出与 Win11 完全兼容。
+//
+// BearCompress 内置了 7z.exe + 7z.dll（~2.5 MB），在构建时由 build.rs
+// 复制到可执行文件旁边的 7z/ 目录。用户无需安装 7-Zip。
 
 /// 尝试查找 7-Zip 可执行文件路径。
+///
+/// 搜索顺序：
+/// 1. 环境变量 `SEVENZ_EXE`
+/// 2. 内置 7z（`{exe_dir}/7z/7z.exe`）— build.rs 负责复制
+/// 3. 系统安装路径（`C:\Program Files\7-Zip\7z.exe` 等）
 fn find_7z_exe() -> Option<PathBuf> {
+    // 1. 环境变量覆盖
     if let Ok(path) = std::env::var("SEVENZ_EXE") {
         let p = PathBuf::from(&path);
         if p.is_file() {
             return Some(p);
         }
     }
+
+    // 2. 内置 7z（与可执行文件同目录下的 7z/ 子目录）
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            let bundled = exe_dir.join("7z").join("7z.exe");
+            if bundled.is_file() {
+                return Some(bundled);
+            }
+        }
+    }
+
+    // 3. 系统安装路径
     let candidates = [
         r"C:\Program Files\7-Zip\7z.exe",
         r"C:\Program Files (x86)\7-Zip\7z.exe",
@@ -875,8 +895,8 @@ fn find_7z_exe() -> Option<PathBuf> {
             return Some(p);
         }
     }
-    // 最后尝试 PATH 中的 7z
-    which::which("7z").ok().or_else(|| which::which("7z.exe").ok())
+
+    None
 }
 
 /// 使用 7-Zip CLI 进行压缩。
