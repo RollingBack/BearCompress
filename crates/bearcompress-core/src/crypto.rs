@@ -12,6 +12,10 @@ pub struct ArchiveCrypto {
     pub password: Option<String>,
     /// Image, audio, or any file whose raw bytes participate in key derivation.
     pub key_file: Option<PathBuf>,
+    /// When true, encrypt the 7z header in addition to file data.
+    /// Only meaningful for 7-Zip CLI backend; ignored by Rust libs.
+    #[serde(default)]
+    pub encrypt_header: bool,
 }
 
 impl ArchiveCrypto {

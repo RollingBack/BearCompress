@@ -11,8 +11,9 @@ use flate2::Compression;
 use sevenz_rust::SevenZWriter;
 use sha2::{Digest, Sha256};
 use std::fs::File;
-use std::io::{BufReader, Read, Write};
+use std::io::{BufReader, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::time::Instant;
 use xz2::write::XzEncoder;
 
@@ -119,7 +120,10 @@ pub fn compress(
 
     let compress_result = match format {
         ArchiveFormat::SevenZ => {
-            if file_analysis.is_single_file {
+            // 优先使用 7-Zip CLI（兼容 Win11 libarchive）
+            if should_use_7z_cli() {
+                compress_7z_cli(progress, source, output, &request.strategy, cancel, crypto)
+            } else if file_analysis.is_single_file {
                 compress_7z_single(progress, source, output, &request.strategy, cancel, crypto)
             } else {
                 compress_7z_dir(
@@ -845,4 +849,136 @@ fn zstd_copy_input<W: Write>(
         }
     }
     Ok(())
+}
+
+// ── 7-Zip CLI backend ────────────────────────────────────────────
+//
+// Windows 11 内置的 libarchive 无法解析 sevenz-rust 输出的 .7z 文件。
+// 但 7-Zip 官方 CLI 的输出与 Win11 完全兼容。因此当系统安装了 7-Zip 时，
+// 优先使用它的 CLI 来生成 .7z 压缩包；未安装时回退到纯 Rust 实现。
+
+/// 尝试查找 7-Zip 可执行文件路径。
+fn find_7z_exe() -> Option<PathBuf> {
+    if let Ok(path) = std::env::var("SEVENZ_EXE") {
+        let p = PathBuf::from(&path);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let candidates = [
+        r"C:\Program Files\7-Zip\7z.exe",
+        r"C:\Program Files (x86)\7-Zip\7z.exe",
+    ];
+    for c in &candidates {
+        let p = PathBuf::from(c);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    // 最后尝试 PATH 中的 7z
+    which::which("7z").ok().or_else(|| which::which("7z.exe").ok())
+}
+
+/// 使用 7-Zip CLI 进行压缩。
+fn compress_7z_cli(
+    progress: &mut dyn ProgressReporter,
+    source: &Path,
+    output: &Path,
+    strategy: &CompressionStrategy,
+    cancel: Option<&CancelToken>,
+    crypto: Option<&ArchiveCrypto>,
+) -> Result<()> {
+    let exe = find_7z_exe()
+        .ok_or_else(|| err(i18n("error.seven_z_not_found")))?;
+
+    check_control(cancel, true)?;
+
+    let level = strategy.compression_level.clamp(0, 9);
+    let mut cmd = Command::new(&exe);
+    cmd.arg("a")
+        .arg("-t7z")
+        .arg(format!("-mx{}", level))
+        .arg("-bsp1")                     // 进度输出到 stdout
+        .arg("-bse1")                     // 错误输出到 stderr
+        .arg(output)
+        .arg(source)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    // 密码
+    let pwd_holder;
+    if let Some(c) = crypto.filter(|c| c.is_enabled()) {
+        pwd_holder = c.effective_password_str()?;
+        if let Some(ref p) = pwd_holder {
+            cmd.arg(format!("-p{}", p));
+            if c.encrypt_header {
+                cmd.arg("-mhe=on");
+            }
+        }
+    }
+
+    report(
+        progress,
+        0,
+        100,
+        i18n2(
+            "progress.starting_7z_cli",
+            level.to_string(),
+            source.display().to_string(),
+        ),
+        false,
+    );
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| err(i18n1("error.seven_z_spawn", e.to_string())))?;
+
+    // 读取 stderr 中的进度行
+    let stderr = child.stderr.take()
+        .ok_or_else(|| err(i18n("error.seven_z_no_stderr")))?;
+    let reader = BufReader::new(stderr);
+    let mut last_pct: usize = 0;
+    let mut progress_lines = Vec::new();
+
+    for line_result in reader.lines() {
+        let line = line_result.unwrap_or_default();
+        let trimmed = line.trim();
+        if let Some(pct_str) = trimmed.strip_suffix('%') {
+            if let Ok(pct) = pct_str.trim().parse::<usize>() {
+                if pct > last_pct {
+                    last_pct = pct;
+                    report(
+                        progress,
+                        pct.min(95),
+                        100,
+                        i18n("progress.compress_encoding"),
+                        false,
+                    );
+                }
+            }
+        }
+        progress_lines.push(line);
+        check_control(cancel, false)?;
+    }
+
+    let status = child
+        .wait()
+        .map_err(|e| err(i18n1("error.seven_z_wait", e.to_string())))?;
+
+    if !status.success() {
+        let stderr_output = progress_lines.join("\n");
+        return Err(err(i18n2(
+            "error.seven_z_failed",
+            status.to_string(),
+            stderr_output,
+        )));
+    }
+
+    report(progress, 100, 100, i18n("progress.compress_complete"), false);
+    Ok(())
+}
+
+/// 检查是否应使用 7-Zip CLI 进行 .7z 压缩。
+fn should_use_7z_cli() -> bool {
+    cfg!(windows) && find_7z_exe().is_some()
 }

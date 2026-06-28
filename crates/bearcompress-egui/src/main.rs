@@ -286,6 +286,7 @@ struct BearCompressApp {
     crypto_enable: bool,
     crypto_password: String,
     crypto_key_file: Option<PathBuf>,
+    encrypt_header: bool,
     show_crypto_modal: bool,
     crypto_modal_action: CryptoModalAction,
     crypto_modal_password: String,
@@ -329,6 +330,7 @@ impl BearCompressApp {
             crypto_enable: false,
             crypto_password: String::new(),
             crypto_key_file: None,
+            encrypt_header: false,
             show_crypto_modal: false,
             crypto_modal_action: CryptoModalAction::Decompress,
             crypto_modal_password: String::new(),
@@ -344,6 +346,7 @@ impl BearCompressApp {
                 Some(self.crypto_password.clone())
             },
             key_file: self.crypto_key_file.clone(),
+            encrypt_header: self.encrypt_header,
         }
     }
 
@@ -359,6 +362,7 @@ impl BearCompressApp {
                 Some(self.crypto_modal_password.clone())
             },
             key_file: self.crypto_modal_key_file.clone(),
+            encrypt_header: self.encrypt_header,
         }
     }
 
