@@ -33,13 +33,13 @@ impl ProgressReporter for TauriProgress {
         }
 
         let tooltip = if progress.is_indeterminate {
-            format!("BearCompress — {}", progress.message)
-        } else {
-            format!(
-                "BearCompress — {:.0}% {}",
-                progress.percentage, progress.message
-            )
-        };
+                    format!("BearCompress — {}", progress.message.key)
+                } else {
+                    format!(
+                        "BearCompress — {:.0}% {}",
+                        progress.percentage, progress.message.key
+                    )
+                };
         TrayController::set_tooltip(&self.app, &tooltip);
 
         let _ = self.window.emit(
@@ -47,9 +47,9 @@ impl ProgressReporter for TauriProgress {
             ProgressPayload {
                 current: progress.current,
                 total: progress.total,
-                message: progress.message,
-                message_key: None,
-                message_params: None,
+                message: progress.message.key.to_string(),
+                                message_key: Some(progress.message.key.to_string()),
+                                message_params: Some(progress.message.params.clone()),
                 percentage: progress.percentage,
                 is_indeterminate: progress.is_indeterminate,
             },

@@ -263,6 +263,12 @@ fn compress_7z_single(
     crypto: Option<&ArchiveCrypto>,
 ) -> Result<()> {
     check_control(cancel, true)?;
+
+    let file_len = source
+        .metadata()
+        .map(|m| m.len())
+        .unwrap_or(0);
+
     report(
         progress,
         0,
@@ -274,21 +280,72 @@ fn compress_7z_single(
         ),
         false,
     );
-    let mut writer = SevenZWriter::create(output).map_err(|e| err(i18n1("error.seven_z_create", e.to_string())))?;
+    let mut writer = SevenZWriter::create(output)
+        .map_err(|e| err(i18n1("error.seven_z_create", e.to_string())))?;
     set_7z_content_methods(&mut writer, strategy, crypto)?;
+
+    // Wrap the file reader to report progress during compression
+    let file = File::open(source)
+        .map_err(|e| err(i18n1("error.file_read", e.to_string())))?;
+    let progress_reader = ProgressReader {
+        inner: BufReader::new(file),
+        total: file_len,
+        read: 0,
+        progress,
+        last_reported_pct: 0u32,
+    };
+    let entry_name = source
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| source.to_string_lossy().to_string());
     writer
-        .push_source_path(source, |_| true)
+        .push_archive_entry(
+            sevenz_rust::SevenZArchiveEntry::from_path(source, entry_name),
+            Some(progress_reader),
+        )
         .map_err(|e| err(i18n1("error.seven_z_add_file", e.to_string())))?;
+
     let encrypting = crypto.is_some_and(|c| c.is_enabled());
     if encrypting {
-        report(progress, 50, 100, i18n("progress.encrypting_7z"), true);
+        report(progress, 95, 100, i18n("progress.encrypting_7z"), true);
     } else {
-        report(progress, 80, 100, i18n("progress.finishing_write"), false);
+        report(progress, 95, 100, i18n("progress.finishing_write"), false);
     }
     check_control(cancel, false)?;
-    writer.finish().map_err(|e| err(i18n1("error.compress_failed", e.to_string())))?;
+    writer
+        .finish()
+        .map_err(|e| err(i18n1("error.compress_failed", e.to_string())))?;
     report(progress, 100, 100, i18n("progress.seven_z_complete"), false);
     Ok(())
+}
+
+/// Wraps a `Read` to call `progress.report()` as bytes are consumed.
+struct ProgressReader<'a> {
+    inner: BufReader<File>,
+    total: u64,
+    read: u64,
+    progress: &'a mut dyn ProgressReporter,
+    last_reported_pct: u32,
+}
+
+impl<'a> Read for ProgressReader<'a> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.read += n as u64;
+        if self.total > 0 {
+            let pct = ((self.read * 100) / self.total).min(90) as u32;
+            if pct > self.last_reported_pct {
+                self.last_reported_pct = pct;
+                let pct_usize = pct as usize;
+                self.progress.report(Progress::new(
+                    pct_usize, 100,
+                    i18n("progress.compress_encoding"),
+                    false,
+                ));
+            }
+        }
+        Ok(n)
+    }
 }
 
 fn compress_7z_dir(
