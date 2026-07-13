@@ -52,6 +52,8 @@
   "settings.default_format": "ຮູບແບບເລີ່ມຕົ້ນ",
   "settings.format_hint": "ໄຟລ໌ດຽວ → .zst, ໂຟລເດີ → .tar.zst",
   "settings.shell": "ການຜູກກັບລະບົບ",
+  "settings.exclude_junk": "",
+  "settings.exclude_junk_hint": "",
   "settings.context_menu": "ລົງທະບຽນເມນູຄລິກຂວາ",
   "settings.context_menu_remove": "ລຶບເມນູຄລິກຂວາ",
   "settings.file_assoc": "ລົງທະບຽນການເຊື່ອມໄຟລ໌",

@@ -52,6 +52,8 @@
   "settings.default_format": "Định dạng mặc định",
   "settings.format_hint": "Một tệp → .zst, thư mục → .tar.zst",
   "settings.shell": "Tích hợp hệ thống",
+  "settings.exclude_junk": "",
+  "settings.exclude_junk_hint": "",
   "settings.context_menu": "Đăng ký menu ngữ cảnh",
   "settings.context_menu_remove": "Gỡ menu ngữ cảnh",
   "settings.file_assoc": "Đăng ký liên kết tệp",

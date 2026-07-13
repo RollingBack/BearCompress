@@ -8,6 +8,9 @@ pub struct AppConfig {
     pub tier: String,
     pub format: String,
     pub theme: String,
+    /// Exclude system junk (Thumbs.db, .DS_Store, __pycache__, etc.) when compressing.
+    #[serde(default)]
+    pub exclude_junk: bool,
 }
 
 impl Default for AppConfig {
@@ -17,6 +20,7 @@ impl Default for AppConfig {
             tier: "auto".into(),
             format: "zst".into(),
             theme: "dark".into(),
+            exclude_junk: false,
         }
     }
 }

@@ -84,7 +84,15 @@ export const translations = {
         "strategy.desc.ultra": "资源充足，开启效率模式",
         "strategy.desc.balance": "平衡模式",
         "strategy.desc.big_file": "大文件处理模式",
-        "strategy.desc.fast_decompress": "快速解压模式"
+        "strategy.desc.fast_decompress": "快速解压模式",
+        "status.paused_compress": "压缩已暂停",
+        "status.paused_decompress": "解压已暂停",
+        "shortcut.open_file": "Ctrl+O",
+        "shortcut.cancel": "Ctrl+Z",
+        "shortcut.settings": "Ctrl+,",
+        "toast.registered": "右键菜单已注册",
+        "toast.associated": "文件关联已注册",
+        "toast.unregistered": "已取消注册"
     },
     en: {
         "app.title": "BearCompress",
@@ -169,7 +177,15 @@ export const translations = {
         "strategy.desc.ultra": "Sufficient resources, high-efficiency mode",
         "strategy.desc.balance": "Balanced mode",
         "strategy.desc.big_file": "Big file processing",
-        "strategy.desc.fast_decompress": "Fast decompression mode"
+        "strategy.desc.fast_decompress": "Fast decompression mode",
+        "status.paused_compress": "Compression paused",
+        "status.paused_decompress": "Decompression paused",
+        "shortcut.open_file": "Ctrl+O",
+        "shortcut.cancel": "Ctrl+Z",
+        "shortcut.settings": "Ctrl+,",
+        "toast.registered": "Context menu registered",
+        "toast.associated": "File associations registered",
+        "toast.unregistered": "Unregistered"
     }
 };
 
@@ -186,18 +202,16 @@ export function setLanguage(lang: Language) {
 
 export function t(key: string, params?: string[]): string {
     const dict = translations[currentLang] || translations.zh;
-    // 缺失 key 时返回空字符串，避免显示原始 key 给用户看
     let text = (dict as any)[key];
     if (typeof text !== "string") {
-        text = "";
+        // 缺失 key 时返回原始 key，而非空字符串（避免 UI 显示空白）
+        text = key;
     }
 
     if (params && params.length > 0) {
         params.forEach((p, i) => {
             // 尝试翻译参数本身（如果它是 key）
             const translatedParam = (dict as any)[p] || p;
-            // 使用全局正则替换，避免 {0} 出现两次时只替换第一个
-            // 也避免 {1} 误匹配 {11}（用 \b 风格——但 JS 正则不支持 lookbehind，我们用倒序遍历规避）
             text = text.replace(new RegExp(`\\{${i}\\}`, "g"), translatedParam);
         });
     }

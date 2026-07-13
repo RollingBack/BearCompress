@@ -143,6 +143,7 @@ pub fn create_snapshot(
             entry_paths,
             cancel: None,
             compute_output_sha256: true,
+            exclude_junk: false,
             crypto: None,
         },
         progress,

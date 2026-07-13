@@ -13,6 +13,7 @@ use bearcompress_core::{
     collect_entries,
     compress as core_compress,
     decompress as core_decompress,
+    verify_archive as core_verify_archive,
     detect_archive_type,
     determine_compression_strategy,
     determine_decompression_strategy,
@@ -26,6 +27,7 @@ use bearcompress_core::{
     DecompressRequest,
     FileAnalysis,
     TierPreference,
+    VerificationResult,
 };
 use serde::{Deserialize, Serialize};
 
@@ -404,6 +406,12 @@ fn get_initial_path(state: State<'_, Mutex<Option<String>>>) -> Option<String> {
 }
 
 #[tauri::command]
+fn verify_archive(path: String) -> Result<VerificationResult, String> {
+    let p = std::path::PathBuf::from(&path);
+    core_verify_archive(&p).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn get_hardware_info() -> Result<HardwareInfoDisplay, String> {
     Ok(hw_display(&core_get_hardware_info()))
 }
@@ -473,6 +481,7 @@ pub fn run() {
             unregister_shell_integration,
             get_initial_path,
             get_hardware_info,
+            verify_archive,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

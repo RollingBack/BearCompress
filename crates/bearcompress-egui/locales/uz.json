@@ -52,6 +52,8 @@
   "settings.default_format": "Standart format",
   "settings.format_hint": "Bitta fayl → .zst, papka → .tar.zst",
   "settings.shell": "Tizimga integratsiya",
+  "settings.exclude_junk": "",
+  "settings.exclude_junk_hint": "",
   "settings.context_menu": "Kontekst menyuni ro'yxatdan o'tkazish",
   "settings.context_menu_remove": "Kontekst menyuni olib tashlash",
   "settings.file_assoc": "Fayl bog'lanishlarini ro'yxatdan o'tkazish",

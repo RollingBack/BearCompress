@@ -52,6 +52,8 @@
   "settings.default_format": "デフォルト形式",
   "settings.format_hint": "単一ファイル → .zst、フォルダ → .tar.zst",
   "settings.shell": "システム連携",
+  "settings.exclude_junk": "",
+  "settings.exclude_junk_hint": "",
   "settings.context_menu": "コンテキストメニューを登録",
   "settings.context_menu_remove": "コンテキストメニューを削除",
   "settings.file_assoc": "ファイル関連付けを登録",

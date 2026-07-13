@@ -52,6 +52,8 @@
   "settings.default_format": "Формат по умолчанию",
   "settings.format_hint": "Один файл → .zst, папка → .tar.zst",
   "settings.shell": "Интеграция с системой",
+  "settings.exclude_junk": "",
+  "settings.exclude_junk_hint": "",
   "settings.context_menu": "Зарегистрировать контекстное меню",
   "settings.context_menu_remove": "Удалить контекстное меню",
   "settings.file_assoc": "Зарегистрировать ассоциации файлов",

@@ -52,6 +52,8 @@
   "settings.default_format": "기본 형식",
   "settings.format_hint": "단일 파일 → .zst, 폴더 → .tar.zst",
   "settings.shell": "시스템 통합",
+  "settings.exclude_junk": "",
+  "settings.exclude_junk_hint": "",
   "settings.context_menu": "컨텍스트 메뉴 등록",
   "settings.context_menu_remove": "컨텍스트 메뉴 제거",
   "settings.file_assoc": "파일 연결 등록",

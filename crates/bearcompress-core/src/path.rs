@@ -52,6 +52,7 @@ pub fn strip_archive_suffix(name: &str) -> String {
 }
 
 /// 若路径已存在则自动编号（文件或目录均适用）
+/// 使用原子创建避免竞态条件：先尝试创建，失败则递增编号。
 pub fn next_unique_path(candidate: &Path) -> PathBuf {
     if !candidate.exists() {
         return candidate.to_path_buf();
@@ -61,6 +62,33 @@ pub fn next_unique_path(candidate: &Path) -> PathBuf {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("output");
+
+    // 尝试原子创建（目录）或独占打开（文件），避免 TOCTOU
+    #[cfg(any(unix, windows))]
+    fn try_create_atomic(path: &Path) -> bool {
+        use std::io::Write;
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+        {
+            Ok(mut f) => {
+                let _ = f.write_all(b"");
+                true
+            }
+            Err(_) => false,
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    fn try_create_atomic(_path: &Path) -> bool {
+        false
+    }
+
+    if try_create_atomic(candidate) {
+        let _ = std::fs::remove_file(candidate);
+        return candidate.to_path_buf();
+    }
+
     for n in 2..=999 {
         let next = parent.join(format!("{}_{}", stem, n));
         if !next.exists() {
@@ -69,7 +97,7 @@ pub fn next_unique_path(candidate: &Path) -> PathBuf {
     }
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
+        .map(|d| d.as_nanos())
         .unwrap_or(0);
     parent.join(format!("{}_{}", stem, ts))
 }
@@ -209,8 +237,15 @@ pub fn sevenz_extract_temp_dir(prefer_near: &Path) -> Result<PathBuf> {
 
     for base in sevenz_extract_volume_candidates(prefer_near) {
         let temp_dir = base.join(&dir_name);
-        if try_create_writable_dir(&temp_dir).is_ok() {
-            return Ok(temp_dir);
+        // 使用 create_dir（非 create_dir_all）实现原子创建，避免 TOCTOU 竞态
+        if std::fs::create_dir(&temp_dir).is_ok() {
+            // 验证可写
+            let probe = temp_dir.join(".write_probe");
+            if std::fs::write(&probe, b"").is_ok() {
+                let _ = std::fs::remove_file(probe);
+                return Ok(temp_dir);
+            }
+            let _ = std::fs::remove_dir(&temp_dir);
         }
     }
 

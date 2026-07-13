@@ -1,4 +1,5 @@
 use crate::i18n_message::I18nMessage;
+use std::time::Instant;
 
 #[derive(Debug, Clone)]
 pub struct Progress {
@@ -7,6 +8,8 @@ pub struct Progress {
     pub message: I18nMessage,
     pub percentage: f32,
     pub is_indeterminate: bool,
+    /// 操作开始时间（首次 report 时设置，之后不再更新）
+    pub started_at: Option<Instant>,
 }
 
 impl Progress {
@@ -27,7 +30,21 @@ impl Progress {
             message,
             percentage,
             is_indeterminate,
+            started_at: None,
         }
+    }
+
+    /// 计算基于当前进度的预估剩余时间（秒），若无足够数据则返回 None。
+    pub fn eta_seconds(&self) -> Option<f64> {
+        let started = self.started_at?;
+        let elapsed = started.elapsed().as_secs_f64();
+        if elapsed <= 0.0 || self.percentage <= 0.0 || self.percentage >= 100.0 {
+            return None;
+        }
+        let pct_f64 = self.percentage as f64;
+        let rate = pct_f64 / elapsed;
+        let remaining_pct = 100.0 - pct_f64;
+        Some(remaining_pct / rate)
     }
 }
 

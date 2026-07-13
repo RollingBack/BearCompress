@@ -52,6 +52,7 @@ pub mod disk;
 pub mod format;
 pub mod hardware;
 pub mod i18n_message;
+pub mod junk;
 pub mod path;
 pub mod progress;
 pub mod strategy;
@@ -66,11 +67,12 @@ pub use backup::{
 pub use cancel::CancelToken;
 pub use crypto::{archive_supports_password, detect_archive_encryption, ArchiveCrypto};
 pub use compress::{compress, CompressRequest, CompressResult};
-pub use decompress::{decompress, DecompressRequest, DecompressResult};
+pub use decompress::{decompress, DecompressRequest, DecompressResult, verify_archive, VerificationResult};
 pub use error::{err, ArchiveError, Result};
 pub use i18n_message::{i18n, i18n1, i18n2, i18n3, i18n4, i18n5, i18n6, I18nMessage};
 pub use format::{detect_archive_type, ArchiveFormat};
-pub use hardware::{get_hardware_info, HardwareInfo};
+pub use hardware::{get_hardware_info, is_system_heavily_loaded, HardwareInfo};
+pub use junk::{collect_entries_filtered, is_junk};
 pub use path::{is_path_within_base, next_unique_path, normalize_path, resolve_output_path, resolve_safe_child_path, strip_archive_suffix};
 pub use progress::{FnProgress, NoopProgress, Progress, ProgressReporter};
 pub use strategy::{

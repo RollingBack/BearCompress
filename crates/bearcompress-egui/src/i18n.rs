@@ -209,6 +209,7 @@ pub fn format_label(lang: Language, format: ArchiveFormat) -> String {
         ArchiveFormat::TarGz => "format.tar_gz",
         ArchiveFormat::TarXz => "format.tar_xz",
         ArchiveFormat::Tar => "format.tar",
+        ArchiveFormat::Bzip2 => "format.bzip2",
     };
     t(lang, key, &[])
 }

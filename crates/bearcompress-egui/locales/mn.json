@@ -53,6 +53,8 @@
   "settings.default_format": "Үндсэн формат",
   "settings.format_hint": "Нэг файл → .zst, хавтас → .tar.zst",
   "settings.shell": "Системийн интеграци",
+  "settings.exclude_junk": "",
+  "settings.exclude_junk_hint": "",
   "settings.context_menu": "Контекст цэс бүртгэх",
   "settings.context_menu_remove": "Контекст цэс хасах",
   "settings.file_assoc": "Файлын холбоо бүртгэх",

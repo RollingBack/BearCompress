@@ -86,9 +86,9 @@ fn main() {
 
     let mut progress = FnProgress::new(|p| {
         if p.is_indeterminate {
-            println!("  … {}", p.message);
+            println!("  … {}", p.message.key);
         } else {
-            println!("  [{:.0}%] {}", p.percentage, p.message);
+            println!("  [{:.0}%] {}", p.percentage, p.message.key);
         }
     });
 

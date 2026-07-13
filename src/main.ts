@@ -290,9 +290,30 @@ function initApp() {
   btnCancelSettings?.addEventListener("click", closeSettings);
   settingsBackdrop?.addEventListener("click", closeSettings);
 
+  // 快捷键
   document.addEventListener("keydown", (e) => {
+    // Escape 关闭设置
     if (e.key === "Escape" && settingsModal?.classList.contains("active")) {
       closeSettings();
+      return;
+    }
+    // Ctrl+O 打开文件
+    if ((e.ctrlKey || e.metaKey) && e.key === "o") {
+      e.preventDefault();
+      btnSelectFile?.click();
+      return;
+    }
+    // Ctrl+Z 取消操作
+    if ((e.ctrlKey || e.metaKey) && e.key === "z" && operationInProgress) {
+      e.preventDefault();
+      btnCancelOperation?.click();
+      return;
+    }
+    // Ctrl+, 打开设置
+    if ((e.ctrlKey || e.metaKey) && e.key === ",") {
+      e.preventDefault();
+      openSettings();
+      return;
     }
   });
 
@@ -349,41 +370,64 @@ function initApp() {
     }
   });
 
-  // 注册功能 (占位)
+  // 注册功能 — 使用内联通知替代 alert（不阻塞 UI）
   document.getElementById("btn-register-menu")?.addEventListener("click", async () => {
     try {
       await invoke("register_context_menu");
-      alert(t("settings.success"));
+      showInlineToast(t("settings.success") || "Success", true);
     } catch (e) { showError(String(e)); }
   });
 
   document.getElementById("btn-register-assoc")?.addEventListener("click", async () => {
     try {
       await invoke("register_file_associations");
-      alert(t("settings.success"));
+      showInlineToast(t("settings.success") || "Success", true);
     } catch (e) { showError(String(e)); }
   });
 
   document.getElementById("btn-unregister-menu")?.addEventListener("click", async () => {
     try {
       await invoke("unregister_context_menu");
-      alert(t("settings.unregister_success"));
+      showInlineToast(t("settings.unregister_success") || "Unregistered", true);
     } catch (e) { showError(String(e)); }
   });
 
   document.getElementById("btn-unregister-assoc")?.addEventListener("click", async () => {
     try {
       await invoke("unregister_file_associations");
-      alert(t("settings.unregister_success"));
+      showInlineToast(t("settings.unregister_success") || "Unregistered", true);
     } catch (e) { showError(String(e)); }
   });
 
   document.getElementById("btn-unregister-all")?.addEventListener("click", async () => {
     try {
       await invoke("unregister_shell_integration");
-      alert(t("settings.unregister_success"));
+      showInlineToast(t("settings.unregister_success") || "Unregistered", true);
     } catch (e) { showError(String(e)); }
   });
+
+  // 内联通知（替代 alert，不阻塞 UI）
+  function showInlineToast(message: string, isSuccess: boolean) {
+    // 移除旧通知
+    const existing = document.getElementById("inline-toast");
+    if (existing) existing.remove();
+    const toast = document.createElement("div");
+    toast.id = "inline-toast";
+    toast.textContent = message;
+    toast.style.cssText = `
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+      padding: 10px 24px; border-radius: 8px; color: #fff; font-size: 14px;
+      z-index: 10000; pointer-events: none; opacity: 0; transition: opacity 0.3s;
+      background: ${isSuccess ? "var(--success, #22c55e)" : "var(--danger, #ef4444)"};
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    `;
+    document.body.appendChild(toast);
+    requestAnimationFrame(() => { toast.style.opacity = "1"; });
+    setTimeout(() => {
+      toast.style.opacity = "0";
+      setTimeout(() => toast.remove(), 300);
+    }, 2500);
+  }
 
   // 初始化格式标识 (BUG-08 修复)
   refreshFormatChip();

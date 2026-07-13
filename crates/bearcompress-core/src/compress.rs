@@ -32,6 +32,8 @@ pub struct CompressRequest {
     pub compute_output_sha256: bool,
     /// When set, encrypts ZIP / 7Z output (ignored for other formats).
     pub crypto: Option<ArchiveCrypto>,
+    /// Skip known system junk (Thumbs.db, __pycache__, .git, node_modules, etc.).
+    pub exclude_junk: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -77,6 +79,8 @@ pub fn compress(
     request: CompressRequest,
     progress: &mut dyn ProgressReporter,
 ) -> Result<CompressResult> {
+    reset_operation_start();
+
     let source = &request.source;
     let output = &request.output;
 
@@ -111,7 +115,7 @@ pub fn compress(
         if file_analysis.is_single_file {
             None
         } else {
-            Some(collect_entries(source))
+            Some(crate::junk::collect_entries_filtered(source, request.exclude_junk))
         }
     });
 
@@ -167,6 +171,13 @@ pub fn compress(
             entries.as_deref(),
             compute_hash.then_some(&mut output_sha256),
         ),
+        ArchiveFormat::Bzip2 => compress_bzip2(
+            progress,
+            source,
+            output,
+            &request.strategy,
+            cancel,
+        ),
     };
 
     if let Err(e) = compress_result {
@@ -200,6 +211,16 @@ pub fn compress(
     })
 }
 
+use std::sync::Mutex;
+static OPERATION_START: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// 重置操作计时器（在每个新操作开始时调用）
+pub fn reset_operation_start() {
+    if let Ok(mut guard) = OPERATION_START.lock() {
+        *guard = Some(Instant::now());
+    }
+}
+
 fn report(
     progress: &mut dyn ProgressReporter,
     current: usize,
@@ -207,7 +228,10 @@ fn report(
     message: crate::i18n_message::I18nMessage,
     is_indeterminate: bool,
 ) {
-    progress.report(Progress::new(current, total, message, is_indeterminate));
+    let started_at = OPERATION_START.lock().ok().and_then(|g| g.clone());
+    let mut p = Progress::new(current, total, message, is_indeterminate);
+    p.started_at = started_at;
+    progress.report(p);
 }
 
 fn check_control(token: Option<&CancelToken>, at_boundary: bool) -> Result<()> {
@@ -899,6 +923,74 @@ fn find_7z_exe() -> Option<PathBuf> {
     None
 }
 
+/// BZip2 单文件压缩。
+fn compress_bzip2(
+    progress: &mut dyn ProgressReporter,
+    source: &Path,
+    output: &Path,
+    strategy: &CompressionStrategy,
+    cancel: Option<&CancelToken>,
+) -> Result<()> {
+    use bzip2::write::BzEncoder;
+
+    check_control(cancel, true)?;
+
+    let level = match strategy.compression_level {
+        0 => bzip2::Compression::none(),
+        1 => bzip2::Compression::fast(),
+        2..=5 => bzip2::Compression::new(5),
+        6..=8 => bzip2::Compression::new(8),
+        _ => bzip2::Compression::best(),
+    };
+
+    report(
+        progress,
+        10,
+        100,
+        i18n("progress.compressing_bzip2"),
+        false,
+    );
+
+    let src_file = File::open(source).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
+    let src_meta = src_file.metadata().map_err(|e| err(i18n1("error.metadata_read", e.to_string())))?;
+    let src_len = src_meta.len() as f64;
+
+    let out_file = File::create(output).map_err(|e| err(i18n1("error.file_create", e.to_string())))?;
+    let buf = std::io::BufWriter::with_capacity(1024 * 1024, out_file);
+    let mut encoder = BzEncoder::new(buf, level);
+
+    let mut reader = std::io::BufReader::with_capacity(1024 * 1024, src_file);
+    let mut buf = [0u8; 1024 * 1024];
+    let mut written: u64 = 0;
+
+    loop {
+        check_control(cancel, false)?;
+        let n = reader.read(&mut buf).map_err(|e| err(i18n1("error.read", e.to_string())))?;
+        if n == 0 {
+            break;
+        }
+        encoder.write_all(&buf[..n]).map_err(|e| err(i18n1("error.file_write", e.to_string())))?;
+        written += n as u64;
+        if src_len > 0.0 {
+            let pct = 10 + ((written as f64 / src_len) * 85.0) as usize;
+            if pct > 10 {
+                report(
+                    progress,
+                    pct.min(95),
+                    100,
+                    i18n("progress.compress_encoding"),
+                    false,
+                );
+            }
+        }
+    }
+
+    encoder.finish().map_err(|e| err(i18n1("error.file_write", e.to_string())))?;
+
+    report(progress, 100, 100, i18n("progress.compress_complete"), false);
+    Ok(())
+}
+
 /// 使用 7-Zip CLI 进行压缩。
 fn compress_7z_cli(
     progress: &mut dyn ProgressReporter,
@@ -922,15 +1014,16 @@ fn compress_7z_cli(
         .arg("-bse1")                     // 错误输出到 stderr
         .arg(output)
         .arg(source)
+        .stdin(Stdio::piped())            // 密码通过 stdin 传递（避免注入）
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    // 密码
-    let pwd_holder;
+    // 密码通过 stdin 传递（-p- 表示从 stdin 读取），避免密码出现在进程命令行参数中
+    let mut pwd_holder: Option<String> = None;
     if let Some(c) = crypto.filter(|c| c.is_enabled()) {
         pwd_holder = c.effective_password_str()?;
-        if let Some(ref p) = pwd_holder {
-            cmd.arg(format!("-p{}", p));
+        if let Some(ref _p) = pwd_holder {
+            cmd.arg("-p-");
             if c.encrypt_header {
                 cmd.arg("-mhe=on");
             }
@@ -949,9 +1042,17 @@ fn compress_7z_cli(
         false,
     );
 
-    let mut child = cmd
-        .spawn()
+    let mut child = spawn_no_window(cmd)
         .map_err(|e| err(i18n1("error.seven_z_spawn", e.to_string())))?;
+
+    // 通过 stdin 写入密码（7z 在 -p- 模式下从 stdin 读取密码）
+    if let Some(ref pwd) = pwd_holder {
+        if let Some(mut stdin) = child.stdin.take() {
+            use std::io::Write;
+            let _ = stdin.write_all(pwd.as_bytes());
+            let _ = stdin.flush();
+        }
+    }
 
     // 读取 stderr 中的进度行
     let stderr = child.stderr.take()
@@ -978,20 +1079,39 @@ fn compress_7z_cli(
             }
         }
         progress_lines.push(line);
-        check_control(cancel, false)?;
+        if cancel.map(|c| c.is_cancelled()).unwrap_or(false) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(err(i18n("error.cancelled")));
+        }
     }
 
-    let status = child
-        .wait()
-        .map_err(|e| err(i18n1("error.seven_z_wait", e.to_string())))?;
-
-    if !status.success() {
-        let stderr_output = progress_lines.join("\n");
-        return Err(err(i18n2(
-            "error.seven_z_failed",
-            status.to_string(),
-            stderr_output,
-        )));
+    // 等待子进程结束，取消时主动 kill
+    loop {
+        if cancel.map(|c| c.is_cancelled()).unwrap_or(false) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(err(i18n("error.cancelled")));
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    let stderr_output = progress_lines.join("\n");
+                    return Err(err(i18n2(
+                        "error.seven_z_failed",
+                        status.to_string(),
+                        stderr_output,
+                    )));
+                }
+                break;
+            }
+            Ok(None) => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(e) => {
+                return Err(err(i18n1("error.seven_z_wait", e.to_string())));
+            }
+        }
     }
 
     report(progress, 100, 100, i18n("progress.compress_complete"), false);
@@ -1001,4 +1121,13 @@ fn compress_7z_cli(
 /// 检查是否应使用 7-Zip CLI 进行 .7z 压缩。
 fn should_use_7z_cli() -> bool {
     cfg!(windows) && find_7z_exe().is_some()
+}
+
+/// 在 Windows 上以 CREATE_NO_WINDOW 标志启动进程，避免弹出命令行窗口。
+/// CREATE_NO_WINDOW = 0x08000000
+#[cfg(windows)]
+fn spawn_no_window(mut cmd: Command) -> std::io::Result<std::process::Child> {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(0x08000000);
+    cmd.spawn()
 }

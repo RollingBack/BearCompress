@@ -94,5 +94,15 @@
   "error.password_required": "Password or key file required",
   "error.password_wrong": "Wrong password or key file",
   "error.encryption_format_unsupported": "Encryption is only supported for ZIP and 7Z",
-  "error.key_file_read": "Cannot read key file: {0}"
+  "error.key_file_read": "Cannot read key file: {0}",
+  "error.thread_panic": "Worker thread crashed: {0}",
+  "error.bzip2_decode": "BZip2 decode error: {0}",
+  "error.seven_z_not_found": "7-Zip not found. Install 7-Zip or place 7z.exe next to the application.",
+  "error.seven_z_no_stderr": "7-Zip did not produce expected output",
+  "error.seven_z_spawn": "Cannot launch 7-Zip: {0}",
+  "error.seven_z_wait": "7-Zip wait error: {0}",
+  "error.xz_decompress": "XZ decompression failed: {0}",
+  "progress.compressing_bzip2": "Compressing with BZip2...",
+  "progress.decompressing_bzip2": "Decompressing BZip2: {0}",
+  "progress.bzip2_complete": "BZip2 decompression complete"
 }

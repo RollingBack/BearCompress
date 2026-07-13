@@ -53,6 +53,8 @@
   "settings.default_format": "默认压缩格式",
   "settings.format_hint": "单文件 → .zst，目录 → .tar.zst",
   "settings.shell": "系统功能",
+  "settings.exclude_junk": "排除系统垃圾",
+  "settings.exclude_junk_hint": "跳过 Thumbs.db、.DS_Store、__pycache__、node_modules、.git 等",
   "settings.context_menu": "注册右键菜单",
   "settings.context_menu_remove": "取消右键菜单",
   "settings.file_assoc": "注册文件关联",

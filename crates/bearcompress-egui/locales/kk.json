@@ -52,6 +52,8 @@
   "settings.default_format": "Әдепкі формат",
   "settings.format_hint": "Бір файл → .zst, қалта → .tar.zst",
   "settings.shell": "Жүйеге интеграция",
+  "settings.exclude_junk": "",
+  "settings.exclude_junk_hint": "",
   "settings.context_menu": "Контекстік мәзірді тіркеу",
   "settings.context_menu_remove": "Контекстік мәзірді жою",
   "settings.file_assoc": "Файл байланыстарын тіркеу",

@@ -52,6 +52,8 @@
   "settings.default_format": "รูปแบบเริ่มต้น",
   "settings.format_hint": "ไฟล์เดียว → .zst, โฟลเดอร์ → .tar.zst",
   "settings.shell": "การผสานระบบ",
+  "settings.exclude_junk": "",
+  "settings.exclude_junk_hint": "",
   "settings.context_menu": "ลงทะเบียนเมนูคลิกขวา",
   "settings.context_menu_remove": "ลบเมนูคลิกขวา",
   "settings.file_assoc": "ลงทะเบียนการเชื่อมโยงไฟล์",

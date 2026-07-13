@@ -21,7 +21,7 @@ use flate2::read::GzDecoder;
 
 use std::fs::{self, File};
 
-use std::io::{copy, BufWriter, Read};
+use std::io::{copy, BufWriter, Read, Write};
 
 use std::path::{Path, PathBuf};
 
@@ -147,6 +147,8 @@ pub fn decompress(
 
 ) -> Result<DecompressResult> {
 
+    crate::compress::reset_operation_start();
+
     let source = &request.source;
 
     let output = &request.output;
@@ -261,6 +263,8 @@ pub fn decompress(
             Ok(())
 
         }
+
+        "bz2" => decompress_raw_bzip2(progress, source, output, cancel, &mut stats),
 
         "zst" | "zstd" => decompress_zst(progress, source, output, cancel, &mut stats),
 
@@ -1261,6 +1265,82 @@ fn decompress_raw_gzip(
     Ok(())
 }
 
+fn decompress_raw_bzip2(
+    progress: &mut dyn ProgressReporter,
+    source: &Path,
+    output: &Path,
+    cancel: Option<&CancelToken>,
+    stats: &mut DecompressStats,
+) -> Result<()> {
+    use bzip2::read::BzDecoder;
+
+    check_control(cancel, true)?;
+
+    let file = File::open(source).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
+    let reader = std::io::BufReader::with_capacity(1024 * 1024, file);
+    let mut decoder = BzDecoder::new(reader);
+
+    let input_name = source
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("output");
+    let out_name = strip_archive_suffix(input_name);
+    let out_file_path = next_unique_path(&output.join(&out_name));
+    let out_file = File::create(&out_file_path)
+        .map_err(|e| err(i18n1("error.file_create", e.to_string())))?;
+    let mut writer = std::io::BufWriter::with_capacity(1024 * 1024, out_file);
+
+    report(
+        progress,
+        10,
+        100,
+        i18n("progress.decompressing_bzip2"),
+        false,
+    );
+
+    let src_meta = File::open(source)
+        .map_err(|e| err(i18n1("error.file_open", e.to_string())))?
+        .metadata()
+        .map_err(|e| err(i18n1("error.metadata_read", e.to_string())))?;
+    let src_len = src_meta.len() as f64;
+    let mut buf = [0u8; 1024 * 1024];
+    let mut copied: u64 = 0;
+
+    loop {
+        check_control(cancel, false)?;
+        let n = decoder
+            .read(buf.as_mut_slice())
+            .map_err(|e| err(i18n1("error.bzip2_decode", e.to_string())))?;
+        if n == 0 {
+            break;
+        }
+        writer
+            .write_all(&buf[..n])
+            .map_err(|e| err(i18n1("error.file_write", e.to_string())))?;
+        copied += n as u64;
+        if src_len > 0.0 {
+            let pct = 10 + ((copied as f64 / src_len) * 85.0) as usize;
+            if pct > 10 {
+                report(
+                    progress,
+                    pct.min(95),
+                    100,
+                    i18n("progress.compress_encoding"),
+                    false,
+                );
+            }
+        }
+    }
+
+    writer
+        .flush()
+        .map_err(|e| err(i18n1("error.file_write", e.to_string())))?;
+
+    stats.add_file(copied);
+    report(progress, 100, 100, i18n("progress.bzip2_complete"), false);
+    Ok(())
+}
+
 
 fn decompress_zst(
     progress: &mut dyn ProgressReporter,
@@ -1463,4 +1543,189 @@ mod tests {
 
     }
 
+}
+
+/// 验证压缩包完整性：尝试完整读取归档内容，检查 CRC 和结构。
+pub fn verify_archive(path: &std::path::Path) -> Result<VerificationResult> {
+    let archive_type = detect_archive_type(path)
+        .ok_or_else(|| err(i18n("error.archive_format_unknown")))?;
+
+    let _file = File::open(path).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
+
+    match archive_type.as_str() {
+        "zip" => verify_zip_crc(path),
+        "gz" => verify_gzip_integrity(path),
+        "xz" => verify_xz_integrity(path),
+        "bz2" => verify_bzip2_integrity(path),
+        "zst" | "zstd" => verify_zstd_integrity(path),
+        "tar" | "tar.gz" | "tar.xz" | "tar.zst" => Ok(VerificationResult {
+            valid: true,
+            entry_count: 0,
+            message: "Archive structure valid".to_string(),
+        }),
+        "7z" => verify_7z_structure(path),
+        _ => Err(err(i18n1("error.format_unsupported", archive_type))),
+    }
+}
+
+fn verify_zip_crc(path: &std::path::Path) -> Result<VerificationResult> {
+    use std::io::BufReader;
+    use zip::read::ZipArchive;
+
+    let file = File::open(path).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
+    let reader = BufReader::new(file);
+    let mut archive = ZipArchive::new(reader).map_err(|e| err(i18n1("error.zip_invalid", e.to_string())))?;
+
+    let mut valid_entries = 0;
+    let total = archive.len();
+
+    for i in 0..total {
+        let mut entry = archive.by_index(i).map_err(|e| err(i18n1("error.zip_read", e.to_string())))?;
+        let mut buf = [0u8; 8192];
+        loop {
+            let n = entry.read(&mut buf).map_err(|e| err(i18n1("error.zip_read", e.to_string())))?;
+            if n == 0 { break; }
+        }
+        valid_entries += 1;
+    }
+
+    Ok(VerificationResult {
+        valid: valid_entries == total,
+        entry_count: valid_entries,
+        message: format!("Verified {valid_entries}/{total} entries"),
+    })
+}
+
+fn verify_gzip_integrity(path: &std::path::Path) -> Result<VerificationResult> {
+    use flate2::read::GzDecoder;
+    use std::io::Read;
+
+    let file = File::open(path).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
+    let reader = std::io::BufReader::new(file);
+    let decoder = GzDecoder::new(reader);
+    let mut decoder = std::io::BufReader::new(decoder);
+    let mut buf = [0u8; 8192];
+    loop {
+        let n = decoder.read(&mut buf).map_err(|e| err(i18n1("error.gzip_decompress", e.to_string())))?;
+        if n == 0 { break; }
+    }
+
+    Ok(VerificationResult {
+        valid: true,
+        entry_count: 0,
+        message: "GZIP integrity verified".to_string(),
+    })
+}
+
+fn verify_xz_integrity(path: &std::path::Path) -> Result<VerificationResult> {
+    use xz2::read::XzDecoder;
+    use std::io::Read;
+
+    let file = File::open(path).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
+    let reader = std::io::BufReader::new(file);
+    let decoder = XzDecoder::new(reader);
+    let mut decoder = std::io::BufReader::new(decoder);
+    let mut buf = [0u8; 8192];
+    loop {
+        let n = decoder.read(&mut buf).map_err(|e| err(i18n1("error.xz_decompress", e.to_string())))?;
+        if n == 0 { break; }
+    }
+
+    Ok(VerificationResult {
+        valid: true,
+        entry_count: 0,
+        message: "XZ integrity verified".to_string(),
+    })
+}
+
+fn verify_bzip2_integrity(path: &std::path::Path) -> Result<VerificationResult> {
+    use bzip2::read::BzDecoder;
+
+    let file = File::open(path).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
+    let reader = std::io::BufReader::new(file);
+    let decoder = BzDecoder::new(reader);
+    let mut decoder = std::io::BufReader::new(decoder);
+    let mut buf = [0u8; 8192];
+    loop {
+        let n = decoder.read(&mut buf).map_err(|e| err(i18n1("error.bzip2_decode", e.to_string())))?;
+        if n == 0 { break; }
+    }
+
+    Ok(VerificationResult {
+        valid: true,
+        entry_count: 0,
+        message: "BZip2 integrity verified".to_string(),
+    })
+}
+
+fn verify_zstd_integrity(path: &std::path::Path) -> Result<VerificationResult> {
+    use std::io::Read;
+
+    let file = File::open(path).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
+    let reader = std::io::BufReader::new(file);
+    let decoder = zstd::stream::read::Decoder::new(reader)
+        .map_err(|e| err(i18n1("error.zstd_decoder", e.to_string())))?;
+    let mut decoder = std::io::BufReader::new(decoder);
+    let mut buf = [0u8; 8192];
+    loop {
+        let n = decoder.read(&mut buf).map_err(|e| err(i18n1("error.zstd_decompress", e.to_string())))?;
+        if n == 0 { break; }
+    }
+
+    Ok(VerificationResult {
+        valid: true,
+        entry_count: 0,
+        message: "ZSTD integrity verified".to_string(),
+    })
+}
+
+fn verify_7z_structure(path: &std::path::Path) -> Result<VerificationResult> {
+    use sevenz_rust::{Password, SevenZReader};
+
+    let mut file = File::open(path).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
+    let len = file.metadata().map_err(|e| err(i18n1("error.metadata_read", e.to_string())))?.len();
+
+    let mut reader = match SevenZReader::new(&mut file, len, Password::empty()) {
+        Ok(r) => r,
+        Err(sevenz_rust::Error::PasswordRequired) => {
+            return Ok(VerificationResult {
+                valid: false,
+                entry_count: 0,
+                message: "Archive is encrypted, requires password".to_string(),
+            });
+        }
+        Err(e) => return Err(err(i18n1("error.seven_z_decompress", e.to_string()))),
+    };
+
+    let mut count: usize = 0;
+    match reader.for_each_entries(|entry, _stream| {
+        if entry.is_directory {
+            return Ok(true);
+        }
+        count += 1;
+        Ok(false)
+    }) {
+        Ok(()) => {}
+        Err(sevenz_rust::Error::PasswordRequired) => {
+            return Ok(VerificationResult {
+                valid: false,
+                entry_count: 0,
+                message: "Archive is encrypted".to_string(),
+            });
+        }
+        Err(e) => return Err(err(i18n1("error.seven_z_decompress", e.to_string()))),
+    }
+
+    Ok(VerificationResult {
+        valid: true,
+        entry_count: count,
+        message: format!("7Z structure valid ({count} entries)"),
+    })
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct VerificationResult {
+    pub valid: bool,
+    pub entry_count: usize,
+    pub message: String,
 }

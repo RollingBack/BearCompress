@@ -53,6 +53,8 @@
   "settings.default_format": "Default Format",
   "settings.format_hint": "Single file → .zst, folder → .tar.zst",
   "settings.shell": "System Integration",
+  "settings.exclude_junk": "Exclude system junk",
+  "settings.exclude_junk_hint": "Skip Thumbs.db, .DS_Store, __pycache__, node_modules, .git, etc.",
   "settings.context_menu": "Register Context Menu",
   "settings.context_menu_remove": "Remove Context Menu",
   "settings.file_assoc": "Register File Associations",

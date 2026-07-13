@@ -9,6 +9,7 @@ pub enum ArchiveFormat {
     Tar,
     TarGz,
     TarXz,
+    Bzip2,
 }
 
 impl ArchiveFormat {
@@ -20,6 +21,7 @@ impl ArchiveFormat {
             "tar" => Some(ArchiveFormat::Tar),
             "tar.gz" | "tgz" | "gz" => Some(ArchiveFormat::TarGz),
             "tar.xz" | "txz" | "xz" => Some(ArchiveFormat::TarXz),
+            "bz2" | "bzip2" => Some(ArchiveFormat::Bzip2),
             _ => None,
         }
     }
@@ -43,6 +45,7 @@ impl ArchiveFormat {
             ArchiveFormat::Tar => "tar",
             ArchiveFormat::TarGz => "tar.gz",
             ArchiveFormat::TarXz => "tar.xz",
+            ArchiveFormat::Bzip2 => "bz2",
         }
     }
 
@@ -60,6 +63,8 @@ impl ArchiveFormat {
             Some(ArchiveFormat::TarGz)
         } else if name.ends_with(".tar.xz") || name.ends_with(".txz") {
             Some(ArchiveFormat::TarXz)
+        } else if name.ends_with(".bz2") {
+            Some(ArchiveFormat::Bzip2)
         } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
             Self::from_str(ext)
         } else {
@@ -75,6 +80,7 @@ impl ArchiveFormat {
             ArchiveFormat::Tar => "TAR",
             ArchiveFormat::TarGz => "TAR.GZ",
             ArchiveFormat::TarXz => "TAR.XZ",
+            ArchiveFormat::Bzip2 => "BZIP2",
         }
     }
 }
@@ -105,6 +111,8 @@ pub fn detect_archive_type(path: &Path) -> Option<String> {
         Some("gz".to_string())
     } else if file_name.ends_with(".xz") {
         Some("xz".to_string())
+    } else if file_name.ends_with(".bz2") {
+        Some("bz2".to_string())
     } else {
         None
     }

@@ -94,5 +94,10 @@
   "error.password_required": "需要密码或密钥文件",
   "error.password_wrong": "密码或密钥文件错误",
   "error.encryption_format_unsupported": "仅 ZIP 和 7Z 格式支持加密",
-  "error.key_file_read": "无法读取密钥文件: {0}"
+  "error.key_file_read": "无法读取密钥文件: {0}",
+  "error.thread_panic": "工作线程崩溃: {0}",
+  "error.bzip2_decode": "BZip2 解码错误: {0}",
+  "progress.compressing_bzip2": "正在使用 BZip2 压缩...",
+  "progress.decompressing_bzip2": "正在解压 BZip2: {0}",
+  "progress.bzip2_complete": "BZip2 解压完成"
 }

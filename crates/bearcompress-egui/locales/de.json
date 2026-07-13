@@ -52,6 +52,8 @@
   "settings.default_format": "Standardformat",
   "settings.format_hint": "Einzeldatei → .zst, Ordner → .tar.zst",
   "settings.shell": "Systemintegration",
+  "settings.exclude_junk": "",
+  "settings.exclude_junk_hint": "",
   "settings.context_menu": "Kontextmenü registrieren",
   "settings.context_menu_remove": "Kontextmenü entfernen",
   "settings.file_assoc": "Dateizuordnungen registrieren",

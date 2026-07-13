@@ -52,6 +52,8 @@
   "settings.default_format": "Formato predeterminado",
   "settings.format_hint": "Archivo único → .zst, carpeta → .tar.zst",
   "settings.shell": "Integración del sistema",
+  "settings.exclude_junk": "",
+  "settings.exclude_junk_hint": "",
   "settings.context_menu": "Registrar menú contextual",
   "settings.context_menu_remove": "Eliminar menú contextual",
   "settings.file_assoc": "Registrar asociaciones de archivos",

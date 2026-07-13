@@ -136,8 +136,6 @@ pub const TEXT_PRIMARY: Color32 = DARK_TEXT_PRIMARY;
 pub const TEXT_DIM: Color32 = DARK_TEXT_SECONDARY;
 pub const PURPLE: Color32 = DARK_PURPLE;
 pub const CYAN: Color32 = DARK_CYAN;
-pub const PINK: Color32 = DARK_PINK;
-pub const GREEN: Color32 = DARK_GREEN;
 
 // ════════════════════════════════════════════════════════════════════════════
 // Theme enum + color assembly
@@ -259,14 +257,6 @@ pub fn card_frame(theme: Theme, radius: u8) -> Frame {
     let c = theme_colors(theme);
     Frame::new()
         .fill(c.surface_card)
-        .stroke(Stroke::new(1.0, c.border))
-        .corner_radius(CornerRadius::same(radius))
-}
-
-pub fn panel_frame(theme: Theme, radius: u8) -> Frame {
-    let c = theme_colors(theme);
-    Frame::new()
-        .fill(c.surface_panel)
         .stroke(Stroke::new(1.0, c.border))
         .corner_radius(CornerRadius::same(radius))
 }

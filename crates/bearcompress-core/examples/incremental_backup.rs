@@ -22,7 +22,7 @@ fn main() {
     let repo = Path::new(&args[2]);
 
     let mut progress = FnProgress::new(|p| {
-        println!("  [{:.0}%] {}", p.percentage, p.message);
+        println!("  [{:.0}%] {}", p.percentage, p.message.key);
     });
 
     println!("=== 创建备份快照 ===");

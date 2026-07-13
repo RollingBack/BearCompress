@@ -52,6 +52,8 @@
   "settings.default_format": "Varsayılan Biçim",
   "settings.format_hint": "Tek dosya → .zst, klasör → .tar.zst",
   "settings.shell": "Sistem Entegrasyonu",
+  "settings.exclude_junk": "",
+  "settings.exclude_junk_hint": "",
   "settings.context_menu": "Bağlam Menüsünü Kaydet",
   "settings.context_menu_remove": "Bağlam Menüsünü Kaldır",
   "settings.file_assoc": "Dosya İlişkilerini Kaydet",

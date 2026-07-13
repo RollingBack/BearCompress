@@ -291,6 +291,8 @@ struct BearCompressApp {
     crypto_modal_action: CryptoModalAction,
     crypto_modal_password: String,
     crypto_modal_key_file: Option<PathBuf>,
+    /// Exclude system junk when compressing.
+    exclude_junk: bool,
 }
 
 impl BearCompressApp {
@@ -335,6 +337,7 @@ impl BearCompressApp {
             crypto_modal_action: CryptoModalAction::Decompress,
             crypto_modal_password: String::new(),
             crypto_modal_key_file: None,
+            exclude_junk: cfg.exclude_junk,
         }
     }
 
@@ -428,8 +431,10 @@ impl BearCompressApp {
                 ArchiveFormat::TarGz => "tar.gz",
                 ArchiveFormat::TarXz => "tar.xz",
                 ArchiveFormat::Tar => "tar",
+                ArchiveFormat::Bzip2 => "bz2",
             }
             .to_string(),
+            exclude_junk: self.exclude_junk,
         });
     }
 
@@ -650,13 +655,13 @@ impl BearCompressApp {
                     let mut job = self.job.take().unwrap();
                     let handle = job.handle.take().unwrap();
                     self.paused = false;
-                    match handle.join().unwrap() {
-                        Ok((msg, output)) => {
+                    match handle.join() {
+                        Ok(Ok((msg, output))) => {
                             self.error = None;
                             self.result = Some(format_message(self.language, &msg));
                             self.last_output_path = Some(output);
                         }
-                        Err(msg) => {
+                        Ok(Err(msg)) => {
                             let formatted = format_message(self.language, &msg);
                             if msg.key == "error.password_required"
                                 || msg.key == "error.password_wrong"
@@ -671,6 +676,24 @@ impl BearCompressApp {
                                 self.error = Some(formatted.clone());
                                 self.result = Some(formatted);
                             }
+                            self.last_output_path = None;
+                        }
+                        Err(panic_payload) => {
+                            let msg = if let Some(s) = panic_payload.downcast_ref::<String>() {
+                                s.clone()
+                            } else if let Some(s) = panic_payload.downcast_ref::<&str>() {
+                                s.to_string()
+                            } else {
+                                "Worker thread panicked".to_string()
+                            };
+                            self.error = Some(format_message(
+                                self.language,
+                                &I18nMessage::with_params(
+                                    "error.thread_panic",
+                                    vec![msg],
+                                ),
+                            ));
+                            self.result = Some(self.error.clone().unwrap());
                             self.last_output_path = None;
                         }
                     }
@@ -1514,6 +1537,8 @@ impl BearCompressApp {
         let label_tier = self.t("settings.compression_tier");
         let label_format = self.t("settings.default_format");
         let label_shell = self.t("settings.shell");
+        let label_exclude_junk = self.t("settings.exclude_junk");
+        let hint_exclude_junk = self.t("settings.exclude_junk_hint");
         let btn_context = self.t("settings.context_menu");
         let btn_context_rm = self.t("settings.context_menu_remove");
         let btn_assoc = self.t("settings.file_assoc");
@@ -1647,6 +1672,10 @@ impl BearCompressApp {
                             &tier_extreme,
                         );
                     });
+
+                ui.add_space(6.0);
+                Self::settings_section(self, ui, &label_exclude_junk);
+                ui.checkbox(&mut self.exclude_junk, &hint_exclude_junk);
 
                 #[cfg(windows)]
                 {
@@ -1818,6 +1847,7 @@ impl BearCompressApp {
         } else {
             None
         };
+        let exclude_junk = self.exclude_junk;
 
         let (tx, rx) = mpsc::channel();
         let handle = std::thread::spawn(move || {
@@ -1835,6 +1865,7 @@ impl BearCompressApp {
                     entry_paths,
                     cancel: Some(cancel_clone),
                     compute_output_sha256: false,
+                    exclude_junk,
                     crypto,
                 },
                 &mut progress,
@@ -1940,6 +1971,7 @@ fn format_chip_label(fmt: ArchiveFormat) -> &'static str {
         ArchiveFormat::TarGz => ".tar.gz",
         ArchiveFormat::TarXz => ".tar.xz",
         ArchiveFormat::Tar => ".tar",
+        ArchiveFormat::Bzip2 => ".bz2",
     }
 }
 
