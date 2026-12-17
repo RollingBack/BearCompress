@@ -977,7 +977,7 @@ fn decompress_zip(
 
 
 
-        let name = file.name().to_string();
+        let name = file.name().map(|n| n.into_owned()).unwrap_or_default();
 
         let name_display = if name.is_empty() || name.contains('\u{FFFD}') {
 
@@ -1029,7 +1029,7 @@ fn decompress_zip(
 
 
 
-        if (*file.name()).ends_with('/') {
+        if file.name().map(|n| n.ends_with('/')).unwrap_or(false) {
 
             fs::create_dir_all(&outpath).ok();
 
