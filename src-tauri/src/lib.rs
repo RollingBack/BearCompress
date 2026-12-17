@@ -254,6 +254,7 @@ async fn compress_files(
         cancel: Some(cancel.clone()),
         compute_output_sha256: false,
         crypto: None,
+        exclude_junk: false,
     };
 
     let window_for_task = window.clone();

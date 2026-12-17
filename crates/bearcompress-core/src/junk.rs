@@ -37,11 +37,17 @@ pub fn is_junk(path: &Path) -> bool {
 }
 
 /// Walk a directory and return all non-junk entry paths, or all entries
-/// if `exclude_junk` is false.
+/// if `exclude_junk` is false. Junk *directories* are pruned with their
+/// contents (the root itself is never pruned, even if junk-named).
 pub fn collect_entries_filtered(root: &Path, exclude_junk: bool) -> Vec<std::path::PathBuf> {
-    crate::analysis::collect_entries(root)
+    if !exclude_junk {
+        return crate::analysis::collect_entries(root);
+    }
+    walkdir::WalkDir::new(root)
+        .follow_links(false)
         .into_iter()
-        .filter(|p| !exclude_junk || !is_junk(p))
+        .filter_entry(move |e| e.depth() == 0 || !is_junk(e.path()))
+        .filter_map(|e| e.ok().map(|entry| entry.path().to_path_buf()))
         .collect()
 }
 
@@ -183,6 +189,8 @@ mod tests {
         fs::create_dir(d.path().join("__pycache__")).unwrap();
         fs::write(d.path().join("src/main.rs"), b"fn main(){}").unwrap();
         fs::write(d.path().join(".DS_Store"), b"").unwrap();
+        // A file *inside* a junk dir must be pruned with its parent.
+        fs::write(d.path().join("__pycache__/mod.pyc"), b"x").unwrap();
 
         let all = collect_entries_filtered(d.path(), false);
         let filtered = collect_entries_filtered(d.path(), true);
@@ -191,5 +199,12 @@ mod tests {
         assert!(all.iter().any(|p| p.file_name().unwrap() == ".DS_Store"));
         assert!(!filtered.iter().any(|p| p.file_name().unwrap() == ".DS_Store"));
         assert!(!filtered.iter().any(|p| p.file_name().unwrap() == "__pycache__"));
+        assert!(!filtered.iter().any(|p| p.file_name().unwrap() == "mod.pyc"));
+        // The root itself survives even when junk-named.
+        let junk_named_root = tmp();
+        fs::create_dir(junk_named_root.path().join("build")).unwrap();
+        fs::write(junk_named_root.path().join("build/a.txt"), b"a").unwrap();
+        let entries = collect_entries_filtered(&junk_named_root.path().join("build"), true);
+        assert!(entries.iter().any(|p| p.file_name().unwrap() == "a.txt"));
     }
 }

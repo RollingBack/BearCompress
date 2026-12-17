@@ -597,7 +597,7 @@ impl<W: Write> HashingWriter<W> {
     }
 
     fn finish(self) -> (W, String) {
-        (self.inner, format!("{:x}", self.hasher.finalize()))
+        (self.inner, self.hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
     }
 }
 
@@ -852,7 +852,8 @@ fn zstd_copy_input<W: Write>(
         1024 * 1024,
         File::open(input).map_err(|e| err(i18n1("error.file_open", e.to_string())))?,
     );
-    let mut read_buf = [0u8; 1024 * 1024];
+    // Heap: a 1 MiB stack array overflows the default (~1 MiB) worker-thread stack.
+    let mut read_buf = vec![0u8; 1024 * 1024];
     let mut written = 0u64;
 
     loop {
@@ -936,7 +937,7 @@ fn compress_bzip2(
     check_control(cancel, true)?;
 
     let level = match strategy.compression_level {
-        0 => bzip2::Compression::none(),
+        0 => bzip2::Compression::fast(),
         1 => bzip2::Compression::fast(),
         2..=5 => bzip2::Compression::new(5),
         6..=8 => bzip2::Compression::new(8),
@@ -960,7 +961,8 @@ fn compress_bzip2(
     let mut encoder = BzEncoder::new(buf, level);
 
     let mut reader = std::io::BufReader::with_capacity(1024 * 1024, src_file);
-    let mut buf = [0u8; 1024 * 1024];
+    // Heap: same stack-overflow reason as `zstd_copy_input`.
+    let mut buf = vec![0u8; 1024 * 1024];
     let mut written: u64 = 0;
 
     loop {

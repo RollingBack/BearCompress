@@ -34,6 +34,8 @@
 //!         entry_paths: None,
 //!         cancel: None,
 //!         compute_output_sha256: false,
+//!         crypto: None,
+//!         exclude_junk: false,
 //!     },
 //!     &mut progress,
 //! ).unwrap();

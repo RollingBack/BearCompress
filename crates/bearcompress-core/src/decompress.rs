@@ -170,7 +170,10 @@ pub fn decompress(
 
     std::fs::create_dir_all(output).map_err(|e| err(i18n1("error.output_dir_create", e.to_string())))?;
 
-    let output_base = std::fs::canonicalize(output).unwrap_or_else(|_| output.clone());
+    // Raw base, NOT canonicalized: `is_path_within_base` canonicalizes both sides
+    // itself when the child exists; a canonical-only base (`\\?\` prefix + long
+    // names) breaks its not-yet-created fallback and rejects every first entry.
+    let output_base = output.clone();
 
 
 
@@ -266,7 +269,31 @@ pub fn decompress(
 
         "bz2" => decompress_raw_bzip2(progress, source, output, cancel, &mut stats),
 
-        "zst" | "zstd" => decompress_zst(progress, source, output, cancel, &mut stats),
+        // A `.zst` file may hold a raw zstd frame *or* tar+zstd (explicit
+        // output naming, e.g. `dir -o out.zst`). Mirror the "gz" handling:
+        // try tar first, fall back to the raw single-file frame.
+        // A ".zst" file may hold a raw zstd frame *or* tar+zstd (explicit
+        // output naming, e.g. a directory compressed with -o out.zst). Decide by
+        // inspecting the decoded payload instead of "try tar, fall back on
+        // error": an empty or small raw payload parses as an *empty tar*
+        // (success, 0 files), and a tar that fails midway must not be silently
+        // re-extracted as a raw single file.
+        "zst" | "zstd" => {
+            if zstd_payload_is_tar(source)? {
+                decompress_tar(
+                    progress,
+                    source,
+                    output,
+                    &output_base,
+                    "tar.zst",
+                    cancel,
+                    &mut stats,
+                )?;
+            } else {
+                decompress_zst(progress, source, output, cancel, &mut stats)?;
+            }
+            Ok(())
+        }
 
         _ => Err(err(i18n1("error.format_unsupported", archive_type.to_string()))),
 
@@ -709,7 +736,24 @@ fn is_cross_device_error(err: &std::io::Error) -> bool {
 
 
 /// 同盘 `rename`；跨盘时复制后删除源（Windows error 17 / Unix EXDEV）。
+/// 目标已存在时先删除（旧内容让位于本次解压产物）。
 fn move_path(from: &Path, to: &Path) -> std::io::Result<()> {
+
+    if from.is_dir() && to.is_dir() {
+        // Both directories: merge instead of deleting the existing destination,
+        // so unrelated files already in the output directory are preserved.
+        // Same-named files inside are still replaced by the recursion below.
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            move_path(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        return fs::remove_dir(from);
+    }
+
+    if to.is_file() && !from.is_dir() {
+        // Windows rename fails when the destination file exists; replace it.
+        fs::remove_file(to)?;
+    }
 
     match fs::rename(from, to) {
 
@@ -1030,6 +1074,81 @@ fn decompress_zip(
 
 
 
+/// Does the zstd stream in `source` decode to a tar archive?
+///
+/// Reads only the first decoded 512-byte block: a tar header carries the
+/// `ustar` magic at offset 257, or (pre-POSIX v7 tar) a valid header checksum.
+/// Anything shorter than one block, or an all-zero block, is treated as raw.
+fn zstd_payload_is_tar(source: &Path) -> Result<bool> {
+    let file = File::open(source).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
+    let reader = std::io::BufReader::with_capacity(64 * 1024, file);
+    let mut decoder = zstd::stream::read::Decoder::new(reader)
+        .map_err(|e| err(i18n1("error.zstd_decoder", e.to_string())))?;
+
+    let mut header = [0u8; 512];
+    let mut filled = 0usize;
+    while filled < header.len() {
+        match decoder.read(&mut header[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            // Not a valid zstd stream (or truncated): let the raw path report it.
+            Err(_) => return Ok(false),
+        }
+    }
+    if filled < header.len() || header.iter().all(|&b| b == 0) {
+        return Ok(false);
+    }
+    if &header[257..262] == b"ustar" {
+        return Ok(true);
+    }
+    Ok(tar_header_checksum_ok(&header))
+}
+
+/// Validate the octal checksum field (bytes 148..156) of a tar header.
+fn tar_header_checksum_ok(header: &[u8; 512]) -> bool {
+    let field = &header[148..156];
+    let text: String = field
+        .iter()
+        .take_while(|&&b| b != 0)
+        .map(|&b| b as char)
+        .collect();
+    let Ok(stored) = u32::from_str_radix(text.trim(), 8) else {
+        return false;
+    };
+    let computed: u32 = header
+        .iter()
+        .enumerate()
+        .map(|(i, &b)| if (148..156).contains(&i) { 32 } else { u32::from(b) })
+        .sum();
+    stored == computed
+}
+
+/// Build the TAR reader stack (decoder or plain) for `archive_type`.
+fn make_tar_archive(
+    archive_type: &str,
+    reader: std::io::BufReader<File>,
+) -> Result<Archive<Box<dyn Read>>> {
+    Ok(match archive_type {
+        "tar.gz" | "tgz" | "gz" => {
+            Archive::new(Box::new(GzDecoder::new(reader)) as Box<dyn Read>)
+        }
+        "tar.xz" | "txz" | "xz" => {
+            Archive::new(Box::new(XzDecoder::new(reader)) as Box<dyn Read>)
+        }
+        "tar.zst" | "tzst" => Archive::new(Box::new(
+            zstd::stream::read::Decoder::new(reader)
+                .map_err(|e| err(i18n1("error.zstd_decoder", e.to_string())))?,
+        ) as Box<dyn Read>),
+        _ => Archive::new(Box::new(reader) as Box<dyn Read>),
+    })
+}
+
+fn tar_source_reader(source: &Path) -> Result<std::io::BufReader<File>> {
+    let file = File::open(source).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
+    Ok(std::io::BufReader::with_capacity(1024 * 1024, file))
+}
+
 fn decompress_tar(
 
     progress: &mut dyn ProgressReporter,
@@ -1048,41 +1167,25 @@ fn decompress_tar(
 
 ) -> Result<()> {
 
-    let file = File::open(source).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
-
-    let reader = std::io::BufReader::with_capacity(1024 * 1024, file);
-
-
-
-    let mut archive = match archive_type {
-
-        "tar.gz" | "tgz" | "gz" => {
-
-            Archive::new(Box::new(GzDecoder::new(reader)) as Box<dyn Read>)
-
+    // tar-rs reads each entry's data from the shared stream position, so entries
+    // must be unpacked *in sequence* — collect-then-unpack corrupts contents
+    // (every entry would read the wrong bytes). Pass 1 counts entries for the
+    // progress total; pass 2 extracts lazily, one entry at a time.
+    let entry_count = {
+        let mut archive = make_tar_archive(archive_type, tar_source_reader(source)?)?;
+        let mut count = 0usize;
+        for entry in archive
+            .entries()
+            .map_err(|e| err(i18n1("error.tar_index", e.to_string())))?
+        {
+            check_control(cancel, true)?;
+            entry.map_err(|e| err(i18n1("error.tar_entry", e.to_string())))?;
+            count += 1;
         }
-
-        "tar.xz" | "txz" | "xz" => {
-
-            Archive::new(Box::new(XzDecoder::new(reader)) as Box<dyn Read>)
-
-        }
-
-        "tar.zst" | "tzst" => Archive::new(Box::new(
-
-            zstd::stream::read::Decoder::new(reader)
-
-                .map_err(|e| err(i18n1("error.zstd_decoder", e.to_string())))?,
-
-        )
-
-            as Box<dyn Read>),
-
-        _ => Archive::new(Box::new(reader) as Box<dyn Read>),
-
+        count
     };
 
-
+    let total = entry_count.max(1);
 
     report(progress, 5, 100, i18n("progress.decompressing_tar"), false);
 
@@ -1091,25 +1194,18 @@ fn decompress_tar(
     let max_output = (source_size as u128).saturating_mul(100).max(10 * 1024 * 1024 * 1024);
     let mut total_written: u128 = 0;
 
-    let entries: Vec<_> = archive
+    let mut archive = make_tar_archive(archive_type, tar_source_reader(source)?)?;
 
+
+
+
+    for (idx, entry) in archive
         .entries()
-
         .map_err(|e| err(i18n1("error.tar_index", e.to_string())))?
-
-        .collect::<std::result::Result<Vec<_>, _>>()
-
-        .map_err(|e| err(i18n1("error.tar_entry", e.to_string())))?;
-
-
-
-    let entry_count = entries.len();
-
-    let total = entry_count.max(1);
-
-
-
-    for (idx, mut entry) in entries.into_iter().enumerate() {
+        .enumerate()
+    {
+        let mut entry =
+            entry.map_err(|e| err(i18n1("error.tar_entry", e.to_string())))?;
 
         check_control(cancel, true)?;
 
@@ -1133,7 +1229,12 @@ fn decompress_tar(
 
         }
 
-
+        // Tars may carry no directory entries (our own .tar.zst does not), and
+        // `Entry::unpack` does not create parents — ensure the parent exists.
+        if let Some(parent) = outpath.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| err(i18n1("error.output_dir_create", e.to_string())))?;
+        }
 
         let name = outpath
 
@@ -1303,7 +1404,8 @@ fn decompress_raw_bzip2(
         .metadata()
         .map_err(|e| err(i18n1("error.metadata_read", e.to_string())))?;
     let src_len = src_meta.len() as f64;
-    let mut buf = [0u8; 1024 * 1024];
+    // Heap: a 1 MiB stack array overflows the default (~1 MiB) worker-thread stack.
+    let mut buf = vec![0u8; 1024 * 1024];
     let mut copied: u64 = 0;
 
     loop {
@@ -1440,7 +1542,6 @@ fn decompress_zst(
 
 
 #[cfg(test)]
-
 mod tests {
 
     use super::*;

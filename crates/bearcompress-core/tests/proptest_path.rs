@@ -1,12 +1,12 @@
-/// Property-based tests for bearcompress-core path & format functions.
-/// Run with: cargo test -p bearcompress-core --test proptest_path
+//! Property-based tests for bearcompress-core path & format functions.
+//! Run with: cargo test -p bearcompress-core --test proptest_path
 
 use bearcompress_core::{resolve_safe_child_path, strip_archive_suffix, ArchiveFormat};
 use proptest::prelude::*;
 use std::path::Path;
 
-/// strip_archive_suffix is deterministic and never panics.
-/// Calling it twice is a no-op on the second call only if the result has no remaining suffix.
+// strip_archive_suffix is deterministic and never panics.
+// Calling it twice is a no-op on the second call only if the result has no remaining suffix.
 proptest! {
     #[test]
     fn strip_suffix_no_panic(s in "\\PC*") {

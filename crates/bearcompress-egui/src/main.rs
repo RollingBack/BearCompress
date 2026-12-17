@@ -17,7 +17,7 @@ use config::AppConfig;
 use i18n::{format_error, format_message, strategy_text, Language};
 
 use bearcompress_core::{
-    analyze_path, archive_supports_password, collect_entries, compress, decompress,
+    analyze_path, archive_supports_password, collect_entries_filtered, compress, decompress,
     detect_archive_encryption, detect_archive_type, determine_compression_strategy,
     determine_decompression_strategy, format_size, generate_strategy_report, get_hardware_info,
     resolve_output_path,     ArchiveCrypto, ArchiveFormat, CancelToken, CompressRequest, CompressionTier,
@@ -105,7 +105,7 @@ fn setup_theme(ctx: &egui::Context, theme: Theme) {
     style.visuals.window_fill = tc.surface_card;
     style.visuals.extreme_bg_color = tc.surface_card;
     style.visuals.window_corner_radius = CornerRadius::same(16);
-    style.visuals.window_stroke = Stroke::new(1.0, tc.border);
+    style.visuals.window_stroke = Stroke::new(1.0_f32, tc.border);
     let apply_widget = |w: &mut egui::style::WidgetVisuals,
                             fill: Color32,
                             fg: Color32,
@@ -114,8 +114,8 @@ fn setup_theme(ctx: &egui::Context, theme: Theme) {
         // Buttons and ComboBoxes paint `weak_bg_fill`, not `bg_fill`.
         w.weak_bg_fill = fill;
         w.bg_fill = fill;
-        w.bg_stroke = Stroke::new(1.0, border);
-        w.fg_stroke = Stroke::new(1.0, fg);
+        w.bg_stroke = Stroke::new(1.0_f32, border);
+        w.fg_stroke = Stroke::new(1.0_f32, fg);
         w.corner_radius = CornerRadius::same(radius);
     };
     // Non-interactive (labels, separators, frames)
@@ -160,11 +160,10 @@ fn setup_theme(ctx: &egui::Context, theme: Theme) {
     );
     // Selection
     style.visuals.selection.bg_fill = tc.selection_bg;
-    style.visuals.selection.stroke = Stroke::new(1.0, tc.purple);
+    style.visuals.selection.stroke = Stroke::new(1.0_f32, tc.purple);
     // Hyperlinks & faint text follow the theme
     style.visuals.hyperlink_color = tc.purple;
     style.visuals.faint_bg_color = tc.surface_card;
-    style.visuals.code_bg_color = tc.surface_panel;
     ctx.set_global_style(style);
 }
 
@@ -523,7 +522,8 @@ impl eframe::App for BearCompressApp {
             ctx.input(|i| {
                 self.drop_hover = !i.raw.hovered_files.is_empty();
                 if let Some(dropped) = i.raw.dropped_files.first() {
-                    if let Some(p) = dropped.path.as_ref() {
+                    let p = dropped.path();
+                    if !p.as_os_str().is_empty() {
                         self.analyze(p.to_path_buf());
                     }
                 }
@@ -733,7 +733,7 @@ impl BearCompressApp {
         ui.painter().hline(
             bar_rect.left()..=bar_rect.right(),
             bar_rect.bottom(),
-            Stroke::new(1.0, glass::BORDER),
+            Stroke::new(1.0_f32, glass::BORDER),
         );
 
         ui.painter().text(
@@ -924,7 +924,7 @@ impl BearCompressApp {
                 &rect,
                 (pos + dash_len).min(rect.width() * 2.0 + rect.height() * 2.0),
             );
-            ui.painter().line_segment([p0, p1], Stroke::new(2.0, border_color));
+            ui.painter().line_segment([p0, p1], Stroke::new(2.0_f32, border_color));
             pos += total;
         }
 
@@ -1008,7 +1008,7 @@ impl BearCompressApp {
                         .color(self.tc().cyan),
                     )
                     .fill(Color32::from_rgba_unmultiplied(6, 182, 212, 25))
-                    .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(6, 182, 212, 80)))
+                    .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(6, 182, 212, 80)))
                     .corner_radius(CornerRadius::same(8)),
                 );
                 if chip_resp.clicked() {
@@ -1309,7 +1309,7 @@ impl BearCompressApp {
     fn error_card(&mut self, ui: &mut egui::Ui, message: &str) {
         glass::card_frame(self.theme, 12)
             .fill(Color32::from_rgba_unmultiplied(225, 29, 72, 30))
-            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(225, 29, 72, 80)))
+            .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(225, 29, 72, 80)))
             .inner_margin(egui::Margin::same(16))
             .show(ui, |ui| {
                 ui.label(egui::RichText::new(self.t("common.error")).color(self.tc().pink).size(14.0).strong());
@@ -1506,7 +1506,7 @@ impl BearCompressApp {
         }
 
         let screen = ctx.content_rect();
-        egui::Area::new(egui::Id::new("settings_backdrop"))
+        egui::Area::new(egui::Id::unique("settings_backdrop"))
             .order(egui::Order::Background)
             .fixed_pos(screen.left_top())
             .interactable(false)
@@ -1837,17 +1837,17 @@ impl BearCompressApp {
             resolve_output_path(&source, None, true, Some(format)).expect("output path");
         let cancel = CancelToken::new();
         let cancel_clone = cancel.clone();
+        let exclude_junk = self.exclude_junk;
         let entry_paths = if analysis.is_single_file {
             None
         } else {
-            Some(collect_entries(&source))
+            Some(collect_entries_filtered(&source, exclude_junk))
         };
         let crypto = if self.crypto_enable && self.encryption_format_ok() {
             Some(self.current_crypto())
         } else {
             None
         };
-        let exclude_junk = self.exclude_junk;
 
         let (tx, rx) = mpsc::channel();
         let handle = std::thread::spawn(move || {

@@ -1,5 +1,4 @@
 //! Compare compression approaches for single-file 7z
-use std::io::Write;
 use sevenz_rust::{SevenZArchiveEntry, SevenZWriter};
 
 #[test]

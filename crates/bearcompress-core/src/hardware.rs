@@ -11,15 +11,25 @@ pub struct HardwareInfo {
     pub available_memory: u64,
 }
 
-fn system_handle() -> &'static Mutex<System> {
-    static SYS: OnceLock<Mutex<System>> = OnceLock::new();
-    SYS.get_or_init(|| Mutex::new(System::new()))
+/// sysinfo 0.40: `System::new` returns `Err` on unsupported platforms.
+/// Cache the failure as `None` so callers can fall back to neutral values.
+fn system_handle() -> Option<&'static Mutex<System>> {
+    static SYS: OnceLock<Option<Mutex<System>>> = OnceLock::new();
+    SYS.get_or_init(|| System::new().ok().map(Mutex::new)).as_ref()
 }
 
 pub fn get_hardware_info() -> HardwareInfo {
-    let mut sys = system_handle()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let Some(handle) = system_handle() else {
+        return HardwareInfo {
+            cpu_cores: 0,
+            p_cores: 0,
+            e_cores: 0,
+            cpu_usage: 0.0,
+            total_memory: 0,
+            available_memory: 0,
+        };
+    };
+    let mut sys = handle.lock().unwrap_or_else(|e| e.into_inner());
 
     sys.refresh_cpu_all();
     sys.refresh_memory();
@@ -33,7 +43,7 @@ pub fn get_hardware_info() -> HardwareInfo {
     };
 
     let cpu_usage = if logical_cores > 0 {
-        sys.cpus().iter().map(|cpu| cpu.cpu_usage()).sum::<f32>() / logical_cores as f32
+        sys.cpus().iter().map(|cpu| cpu.usage()).sum::<f32>() / logical_cores as f32
     } else {
         0.0
     };

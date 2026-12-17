@@ -41,7 +41,7 @@ pub fn strip_archive_suffix(name: &str) -> String {
     let lower = name.to_lowercase();
     const SUFFIXES: &[&str] = &[
         ".tar.zst", ".tar.gz", ".tar.xz", ".tar", ".tzst", ".tgz", ".txz", ".zstd", ".zst",
-        ".7z", ".zip", ".gz", ".xz",
+        ".7z", ".zip", ".gz", ".xz", ".bz2",
     ];
     for suffix in SUFFIXES {
         if lower.ends_with(suffix) {
@@ -181,20 +181,6 @@ fn is_unreliable_temp_base(path: &Path) -> bool {
     )
 }
 
-fn try_create_writable_dir(path: &Path) -> Result<()> {
-    std::fs::create_dir_all(path).map_err(|e| err(i18n1("error.io", e.to_string())))?;
-    if !path.is_dir() {
-        return Err(err(i18n1(
-            "error.temp_dir_unavailable",
-            path.display().to_string(),
-        )));
-    }
-    let probe = path.join(".write_probe");
-    std::fs::write(&probe, b"").map_err(|e| err(i18n1("error.io", e.to_string())))?;
-    let _ = std::fs::remove_file(probe);
-    Ok(())
-}
-
 fn push_unique_candidate(candidates: &mut Vec<PathBuf>, path: PathBuf) {
     if !candidates.iter().any(|c| c == &path) {
         candidates.push(path);
@@ -275,6 +261,7 @@ mod tests {
     fn strip_zstd_not_zst() {
         assert_eq!(strip_archive_suffix("archive.zstd"), "archive");
         assert_eq!(strip_archive_suffix("archive.zst"), "archive");
+        assert_eq!(strip_archive_suffix("archive.bz2"), "archive");
     }
 
     #[test]

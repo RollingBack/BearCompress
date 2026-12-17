@@ -11,7 +11,6 @@ use clap::Parser;
 struct BatchConfig {
     format: String,
     tier: String,
-    show_report: bool,
     compute_sha: bool,
     show_stats: bool,
     continue_on_exists: bool,
@@ -132,10 +131,6 @@ enum BatchAction {
         /// Skip items whose output already exists.
         #[arg(long, short = 'c')]
         resume: bool,
-
-        /// Number of parallel workers (0 = auto).
-        #[arg(long, default_value = "0")]
-        parallel: usize,
     },
 
     /// Batch decompress archives from a list.
@@ -151,10 +146,6 @@ enum BatchAction {
         /// Skip items whose output already exists.
         #[arg(long, short = 'c')]
         resume: bool,
-
-        /// Number of parallel workers (0 = auto).
-        #[arg(long, default_value = "0")]
-        parallel: usize,
     },
 }
 
@@ -173,7 +164,6 @@ fn main() {
             if let Some(list_path) = list {
                 batch_compress_from_file(&list_path, &BatchConfig {
                     format, tier,
-                    show_report: cli.report,
                     compute_sha: cli.sha256,
                     show_stats: cli.stats,
                     continue_on_exists: resume,
@@ -191,7 +181,6 @@ fn main() {
                 batch_decompress_from_file(&list_path, &BatchConfig {
                     format: String::new(),
                     tier: String::new(),
-                    show_report: cli.report,
                     compute_sha: false,
                     show_stats: cli.stats,
                     continue_on_exists: resume,
@@ -207,10 +196,12 @@ fn main() {
         Commands::Verify { path } => cmd_verify(path),
         Commands::Info { path } => cmd_info(path),
         Commands::ListFormats => cmd_list_formats(),
-        Commands::Batch { action } => cmd_batch(action, cli.report, cli.sha256, cli.stats),
+        Commands::Batch { action } => cmd_batch(action, cli.sha256, cli.stats),
     };
 
-    if let Some(false) = result {
+    // Commands return Some(true) on success; None covers both errors and
+    // "nothing to do" — everything that is not an explicit success exits 1.
+    if !matches!(result, Some(true)) {
         std::process::exit(1);
     }
 }
@@ -590,19 +581,6 @@ fn read_lines_stdin() -> std::io::Result<Vec<String>> {
     Ok(lines)
 }
 
-fn compute_workers(parallel: usize) -> usize {
-    if parallel > 0 {
-        return parallel;
-    }
-    let hw = get_hardware_info();
-    let p = hw.p_cores;
-    if p > 0 {
-        ((p + 1) / 2).max(1)
-    } else {
-        1
-    }
-}
-
 fn batch_compress_from_file(list_path: &Path, config: &BatchConfig) -> Option<bool> {
     let lines = match read_lines(list_path) {
         Ok(l) => l,
@@ -852,9 +830,9 @@ fn batch_decompress_impl(lines: &[String], config: &BatchConfig) -> Option<bool>
     if failed > 0 { None } else { Some(true) }
 }
 
-fn cmd_batch(action: BatchAction, show_report: bool, compute_sha: bool, show_stats: bool) -> Option<bool> {
+fn cmd_batch(action: BatchAction, compute_sha: bool, show_stats: bool) -> Option<bool> {
     match action {
-        BatchAction::Compress { list, format, tier, output, resume, parallel: _ } => {
+        BatchAction::Compress { list, format, tier, output, resume } => {
             let lines = match list {
                 Some(p) => read_lines(&p).unwrap_or_else(|e| { eprintln!("Error: {e}"); std::process::exit(1); }),
                 None => read_lines_stdin().unwrap_or_else(|e| { eprintln!("Error: {e}"); std::process::exit(1); }),
@@ -865,14 +843,13 @@ fn cmd_batch(action: BatchAction, show_report: bool, compute_sha: bool, show_sta
             }
             batch_compress_impl(&lines, &BatchConfig {
                 format, tier,
-                show_report,
                 compute_sha,
                 show_stats,
                 continue_on_exists: resume,
                 output,
             })
         }
-        BatchAction::Decompress { list, output, resume, parallel: _ } => {
+        BatchAction::Decompress { list, output, resume } => {
             let lines = match list {
                 Some(p) => read_lines(&p).unwrap_or_else(|e| { eprintln!("Error: {e}"); std::process::exit(1); }),
                 None => read_lines_stdin().unwrap_or_else(|e| { eprintln!("Error: {e}"); std::process::exit(1); }),
@@ -884,7 +861,6 @@ fn cmd_batch(action: BatchAction, show_report: bool, compute_sha: bool, show_sta
             batch_decompress_impl(&lines, &BatchConfig {
                 format: String::new(),
                 tier: String::new(),
-                show_report,
                 compute_sha,
                 show_stats,
                 continue_on_exists: resume,

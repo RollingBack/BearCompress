@@ -130,9 +130,12 @@ const LIGHT_GREEN: Color32 = Color32::from_rgb(28, 150, 80);
 // compiling until they get migrated to `self.colors.*`.
 // ════════════════════════════════════════════════════════════════════════════
 
+#[allow(dead_code)]
 pub const SURFACE: Color32 = DARK_SURFACE_CARD;
 pub const BORDER: Color32 = DARK_BORDER;
+#[allow(dead_code)]
 pub const TEXT_PRIMARY: Color32 = DARK_TEXT_PRIMARY;
+#[allow(dead_code)]
 pub const TEXT_DIM: Color32 = DARK_TEXT_SECONDARY;
 pub const PURPLE: Color32 = DARK_PURPLE;
 pub const CYAN: Color32 = DARK_CYAN;
@@ -257,7 +260,7 @@ pub fn card_frame(theme: Theme, radius: u8) -> Frame {
     let c = theme_colors(theme);
     Frame::new()
         .fill(c.surface_card)
-        .stroke(Stroke::new(1.0, c.border))
+        .stroke(Stroke::new(1.0_f32, c.border))
         .corner_radius(CornerRadius::same(radius))
 }
 

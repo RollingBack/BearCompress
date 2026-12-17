@@ -89,7 +89,8 @@ pub enum RetentionPolicy {
 pub fn sha256_file(path: &Path) -> Result<String> {
     let mut file = File::open(path).map_err(|e| err(i18n1("error.file_open", e.to_string())))?;
     let mut hasher = Sha256::new();
-    let mut buf = [0u8; 1024 * 1024];
+    // Heap: a 1 MiB stack array overflows the default (~1 MiB) worker-thread stack.
+    let mut buf = vec![0u8; 1024 * 1024];
     loop {
         let n = file
             .read(&mut buf)
@@ -99,7 +100,7 @@ pub fn sha256_file(path: &Path) -> Result<String> {
         }
         hasher.update(&buf[..n]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// 创建快照并写入仓库
